@@ -127,3 +127,25 @@ button.sj-chip { cursor: pointer; }
 .sj-bids.pulse .px-btn { animation: sj-pulse 1s steps(2) infinite; }
 @keyframes sj-pulse { 50% { box-shadow: 0 0 0 3px var(--gold); } }
 @media (prefers-reduced-motion: reduce) { .sj-fly, .sj-bids.pulse .px-btn { animation: none; } .sj-fly { display: none; } }
+
+/* turn clock */
+.sj-clock { background: var(--panel-lo); color: var(--gold); min-width: 30px; text-align: center; }
+.sj-clock.low { background: var(--evil); color: #fff; animation: sj-pulse 1s steps(2) infinite; }
+
+/* 扔臭鸡蛋 */
+.sj-egg-btn { cursor: pointer; background: none; border: 0; padding: 0; position: relative; }
+.sj-egg-btn::after { content: '扔蛋'; position: absolute; right: -4px; top: -8px; font-size: 9px; line-height: 1; padding: 1px 2px;
+  background: #e4e6b4; color: #170f22; box-shadow: 0 0 0 1px #170f22; }
+.sj-eggs { position: absolute; inset: 0; max-width: none !important; margin: 0 !important; pointer-events: none; z-index: 60; overflow: hidden; }
+.sj-egg { position: absolute; translate: -50% -50%; animation: sj-egg-fly var(--fly) cubic-bezier(.4,.1,.6,1) both; }
+@keyframes sj-egg-fly {
+  from { left: var(--fx); top: var(--fy); transform: rotate(0) scale(1); }
+  50% { transform: rotate(300deg) scale(1.5); }
+  99% { opacity: 1; }
+  to { left: var(--tx); top: var(--ty); transform: rotate(600deg) scale(1); opacity: 0; }
+}
+.sj-splat { position: absolute; translate: -50% -50%; opacity: 0; animation: sj-splat 1.2s steps(6) both; }
+@keyframes sj-splat { 0% { opacity: 1; transform: scale(0.3); } 15% { transform: scale(1.1); } 70% { opacity: 1; transform: scale(1) translateY(4px); } 100% { opacity: 0; transform: scale(1) translateY(10px); } }
+.sj-egg-msg { position: absolute; left: 50%; top: 55%; translate: -50% 0; white-space: nowrap; font-size: 13px; padding: 4px 8px;
+  background: rgba(90,70,20,0.95); color: #fff0bf; box-shadow: 0 0 0 3px var(--line); opacity: 0; animation: sj-splat 1.2s steps(4) both; }
+@media (prefers-reduced-motion: reduce) { .sj-egg { animation-duration: 1ms; } }

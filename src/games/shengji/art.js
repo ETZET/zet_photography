@@ -50,3 +50,42 @@ export const PHONE = (() => {
 })();
 
 registerPortraits({ shengji: fan });
+
+/** A rotten egg (9×11): greenish shell with brown spots. */
+export const EGG = (() => {
+  const rows = [
+    '...ooo...',
+    '..oaaao..',
+    '.oaaabao.',
+    '.oaaaaao.',
+    'oabaaaaao',
+    'oaaaaabao',
+    'oaaaaaaao',
+    'oaabaaaco',
+    '.oaaaacco',
+    '..occcco.',
+    '...oooo..',
+  ];
+  const pal = { o: O, a: '#e4e6b4', b: '#8a6a2c', c: '#b9bb84' };
+  return rows.map(r => Array.from(r, ch => pal[ch] ?? null));
+})();
+
+/** The splat (16×12): yolk in a slimy white, a few drips. */
+export const SPLAT = (() => {
+  const rows = [
+    '....w.....w.....',
+    '..wwww..wwwww...',
+    '.wwwwwwwwwwwww..',
+    'wwwwwyyyyywwwww.',
+    '.wwwyyyyyyywwwww',
+    'wwwwyyyYyyyywww.',
+    '.wwwyyyyyyyywww.',
+    '..wwwyyyyywwwww.',
+    '.wwwwwwwwwwwww..',
+    '..ww.wwww..ww...',
+    '..w...ww...w....',
+    '.......w........',
+  ];
+  const pal = { w: '#d8dcae', y: '#f0b432', Y: '#fff0bf' };
+  return rows.map(r => Array.from(r, ch => pal[ch] ?? null));
+})();

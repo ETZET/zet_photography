@@ -20,7 +20,8 @@ export const rankZh = r => (r === 'T' ? '10' : r);
 export const TOTAL_POINTS = 200;
 export const HAND_SIZE = 25;
 export const KITTY_SIZE = 8;
-export const DEAL_MS = 1000;      // per round of four cards (one card each, in turn)
+export const DEAL_MS = 1500;      // per round of four cards (one card each, in turn)
+export const TURN_MS = { 30: 30000, 60: 60000 }; // per play; 扣底 gets twice as long
 export const BID_GRACE_MS = 15000; // last chance to declare / 反主 after the deal
 
 // ------------------------------------------------------------- variants ---
@@ -59,6 +60,12 @@ export const VARIANTS = [
     ['5', '从 5 打', '短一点的局。'],
     ['T', '从 10 打', '快速局：从 10 打到 A。'],
   ] },
+  // not part of the presets: any preset can be played with any clock
+  { key: 'timer', zh: '出牌倒计时', free: true, opts: [
+    ['30', '30 秒', '每次出牌 30 秒，庄家扣底 60 秒；时间到自动按「提示」出牌 / 自动扣底。'],
+    ['60', '60 秒', '每次出牌 60 秒，庄家扣底 120 秒；时间到自动出牌 / 扣底。'],
+    ['off', '不限时', '不倒计时，慢慢想。'],
+  ] },
 ];
 export const DEFAULT_RULES = Object.fromEntries(VARIANTS.map(v => [v.key, v.opts[0][0]]));
 export const PRESETS = [
@@ -70,7 +77,7 @@ export const PRESETS = [
 export const presetRules = id => ({ ...DEFAULT_RULES, ...(PRESETS.find(p => p.id === id)?.rules || {}) });
 export function presetOf(rules = {}) {
   const full = { ...DEFAULT_RULES, ...rules };
-  const hit = PRESETS.find(p => VARIANTS.every(v => presetRules(p.id)[v.key] === full[v.key]));
+  const hit = PRESETS.find(p => VARIANTS.every(v => v.free || presetRules(p.id)[v.key] === full[v.key]));
   return hit ? hit.id : 'custom';
 }
 export const changedRules = rules => VARIANTS.filter(v => (rules?.[v.key] ?? v.opts[0][0]) !== v.opts[0][0]);
@@ -393,15 +400,24 @@ export const teamOf = seat => seat % 2;
 export const partnerOf = seat => (seat + 2) % 4;
 export const nextSeat = seat => (seat + 1) % 4;
 
-export function newGame(players, { rules = DEFAULT_RULES, timeScale = 1 } = {}) {
+/**
+ * resume (optional, to carry on an earlier game): { levels: [甲队, 乙队], dealer: seat | null }
+ * — each team's current level, and who deals first (null: whoever declares).
+ */
+export function newGame(players, { rules = DEFAULT_RULES, timeScale = 1, resume = null } = {}) {
   const full = { ...DEFAULT_RULES, ...rules };
+  const okLv = v => LEVELS.includes(v);
+  const levels = resume?.levels?.length === 2 && resume.levels.every(okLv) ? [...resume.levels] : [full.start, full.start];
+  const dealer = resume && Number.isInteger(resume.dealer) && resume.dealer >= 0 && resume.dealer < 4 ? resume.dealer : null;
+  // the first hand's bidding uses one level, so with two different levels someone has to be 庄 already
+  const firstDealer = dealer == null && levels[0] !== levels[1] ? 0 : dealer;
   const g = {
     seats: players.map(p => p.id),
     rules: full,
     timeScale,
-    levels: [full.start, full.start],
+    levels,
     hand: 0,
-    dealer: null,
+    dealer: firstDealer,
     history: [],
     winner: null,
   };
@@ -519,6 +535,7 @@ export function finishDeal(g) {
   g.level = g.levels[teamOf(g.dealer)];
   g.hands[g.dealer].push(...g.kitty);
   g.step = 'bury';
+  g.turnAt = Date.now();
   return g;
 }
 
@@ -532,7 +549,30 @@ export function bury(g, seat, ids) {
   g.step = 'play';
   g.trick = { leader: g.dealer, plays: [] };
   g.trickNo = 1;
+  g.turnAt = Date.now();
   return g;
+}
+
+/** When the current player's clock runs out (null: no clock / nobody to wait for). */
+export function turnDeadline(g) {
+  const ms = TURN_MS[g.rules?.timer ?? '30'];
+  if (!ms || g.turnAt == null) return null;
+  if (g.step === 'bury') return g.turnAt + 2 * ms;
+  if (g.step === 'play') return g.turnAt + ms;
+  return null;
+}
+
+/** Time's up: 扣底 / play the hint for whoever is on the clock. Returns true if it moved. */
+export function timeoutMove(g, now = Date.now()) {
+  const dl = turnDeadline(g);
+  if (dl == null || now < dl) return false;
+  if (g.step === 'bury') { bury(g, g.dealer, botBury(g, g.dealer)); return true; }
+  const seat = turnOf(g);
+  let ids = hint(g, seat);
+  if (playError(g, seat, ids)) ids = g.trick.plays.length ? suggestFollow(g.hands[seat], g.trick.plays[0].cards, ctxOf(g)) : [sortHand(g.hands[seat], ctxOf(g)).at(-1)];
+  play(g, seat, ids, now);
+  (g.timeouts ||= []).push({ seat, trick: g.trickNo });
+  return true;
 }
 
 export const turnOf = g => (g.step === 'play' && g.trick ? (g.trick.leader + g.trick.plays.length) % 4 : null);
@@ -572,6 +612,7 @@ export function play(g, seat, ids, now = Date.now()) {
   entry.cards = sortHand(cards, ctx);
   g.hands[seat] = without(g.hands[seat], cards);
   g.trick.plays.push(entry);
+  g.turnAt = now;
   if (g.trick.plays.length === 4) finishTrick(g, now);
   return g;
 }

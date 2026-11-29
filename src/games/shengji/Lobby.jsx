@@ -4,7 +4,7 @@ import RoundTable from '../avalon/RoundTable';
 import { roomLink } from '../../route';
 import { requestSwap, answerSwap, cancelSwap, hostSwap, pendingFrom, pendingTo } from '../room/seats';
 import { Who, useConfirm } from '../avalon/ui';
-import { VARIANTS, DEFAULT_RULES, PRESETS, presetRules, presetOf, changedRules, newGame } from './shengjiRules';
+import { VARIANTS, DEFAULT_RULES, PRESETS, LEVELS, presetRules, presetOf, changedRules, newGame, rankZh } from './shengjiRules';
 import { addBot, MAX_PLAYERS } from './bots';
 import { RulesText } from './Board';
 import { CardRow } from './cards';
@@ -19,7 +19,7 @@ export default function Lobby({ room, myId, update, busy }) {
   const missing = Math.max(0, MAX_PLAYERS - n);
   const rules = { ...DEFAULT_RULES, ...(room.config?.rules || {}) };
   const preset = presetOf(rules);
-  const [diy, setDiy] = useState(preset === 'custom');
+  const [diy, setDiy] = useState(preset === 'custom' || !!room.config?.resume);
   const [showRules, setShowRules] = useState(false);
   const [copied, setCopied] = useState(false);
   const [picked, setPicked] = useState(null);
@@ -53,7 +53,7 @@ export default function Lobby({ room, myId, update, busy }) {
   const start = () => update(r => {
     if (r.players.length !== MAX_PLAYERS) throw new Error('升级要正好 4 个人');
     const timeScale = window.__sjTimeScale ?? 1;
-    r.game = newGame(r.players, { rules: { ...DEFAULT_RULES, ...(r.config?.rules || {}) }, timeScale });
+    r.game = newGame(r.players, { rules: { ...DEFAULT_RULES, ...(r.config?.rules || {}) }, timeScale, resume: r.config?.resume || null });
     r.phase = 'game';
     r.round = (r.round || 0) + 1;
     return r;
@@ -148,13 +148,16 @@ export default function Lobby({ room, myId, update, busy }) {
             <span className="px-title !mb-0">{diy ? '▾' : '▸'} 自定义 DIY</span>
             <span className="fs-12 c-mute">{diy ? '收起' : '甩牌、扣底、必打…'}</span>
           </button>
+          {diy && <div className="mt-4"><ResumePanel room={room} isHost={isHost} update={update} /></div>}
           {diy && <div className="mt-4"><VariantPanel rules={rules} isHost={isHost} update={update} onSet={setRule} /></div>}
         </div>
 
         {isHost ? (
           <div className="px-sticky-cta">
             <button className="px-btn gold lg block" disabled={busy || n !== MAX_PLAYERS} onClick={start} data-testid="start-game">
-              {missing > 0 ? `还差 ${missing} 人` : `发牌开局 · ${PRESETS.find(p => p.id === preset)?.zh || '自定义'}`}
+              {missing > 0 ? `还差 ${missing} 人` : room.config?.resume
+                ? `接着打 · 甲队打 ${rankZh(room.config.resume.levels[0])} · 乙队打 ${rankZh(room.config.resume.levels[1])}`
+                : `发牌开局 · ${PRESETS.find(p => p.id === preset)?.zh || '自定义'}`}
             </button>
           </div>
         ) : (
@@ -219,3 +222,60 @@ function VariantPanel({ rules, isHost, update, onSet }) {
   );
 }
 
+
+/** 接着上次打: the host sets each team's level (and who deals first) to pick up an earlier game. */
+function ResumePanel({ room, isHost, update }) {
+  const rs = room.config?.resume;
+  const start = { ...DEFAULT_RULES, ...(room.config?.rules || {}) }.start;
+  const set = fn => isHost && update(r => {
+    const cur = r.config?.resume || { levels: [start, start], dealer: null };
+    const next = fn({ ...cur, levels: [...cur.levels] });
+    // different levels: the first hand needs a known 庄家 (bidding is on one level)
+    if (next.dealer == null && next.levels[0] !== next.levels[1]) next.dealer = 0;
+    r.config = { ...(r.config || {}), resume: next };
+    return r;
+  });
+  const LvRow = ({ team }) => (
+    <div className="mb-2">
+      <div className="fs-12 mb-1"><span className={team ? 'sj-team1' : 'sj-team0'}>{team ? '乙队（2·4 号）' : '甲队（1·3 号）'}</span>打几</div>
+      <div className="px-seg flex-wrap" role="radiogroup" aria-label={team ? '乙队打几' : '甲队打几'}>
+        {LEVELS.map(v => (
+          <button key={v} role="radio" aria-checked={rs.levels[team] === v} disabled={!isHost} className={rs.levels[team] === v ? 'on' : ''}
+            onClick={() => set(x => { x.levels[team] = v; return x; })} data-testid={`resume-${team}-${v}`}>{rankZh(v)}</button>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div data-testid="resume">
+      <div className="flex items-center justify-between mb-2">
+        <div className="fs-18 c-gold">接着上次打</div>
+        {isHost && (rs
+          ? <button className="px-btn dark sm" onClick={() => update(r => { r.config = { ...(r.config || {}) }; delete r.config.resume; return r; })} data-testid="resume-off">从头打</button>
+          : <button className="px-btn blue sm" onClick={() => set(x => x)} data-testid="resume-on">设置级数</button>)}
+      </div>
+      {!rs
+        ? <p className="fs-12 c-dim">上次没打完？{isHost ? '点「设置级数」，' : '房主可以'}设好两队各打到几、谁当庄，开局就从那里接着打。</p>
+        : (
+          <>
+            <LvRow team={0} />
+            <LvRow team={1} />
+            <div className="fs-12 mb-1">第一局谁当庄</div>
+            <div className="px-seg flex-wrap" role="radiogroup" aria-label="第一局谁当庄">
+              <button role="radio" aria-checked={rs.dealer == null} disabled={!isHost || rs.levels[0] !== rs.levels[1]} className={rs.dealer == null ? 'on' : ''}
+                onClick={() => set(x => { x.dealer = null; return x; })} data-testid="resume-dealer-none">谁亮主谁当</button>
+              {room.players.map((p, i) => (
+                <button key={p.id} role="radio" aria-checked={rs.dealer === i} disabled={!isHost} className={rs.dealer === i ? 'on' : ''}
+                  onClick={() => set(x => { x.dealer = i; return x; })} data-testid={`resume-dealer-${i}`}>{i + 1} 号 {p.name}</button>
+              ))}
+            </div>
+            <div className="fs-12 c-dim mt-1">
+              {rs.dealer == null
+                ? `两队级数一样：第一局谁亮主谁当庄。`
+                : `第一局 ${rs.dealer + 1} 号当庄，打${rs.dealer % 2 ? '乙' : '甲'}队的 ${rankZh(rs.levels[rs.dealer % 2])}；亮主只定主花色。两队级数不一样时必须先选庄家。换座位后记得再看一下庄家。`}
+            </div>
+          </>
+        )}
+    </div>
+  );
+}
