@@ -6,6 +6,7 @@
   box-shadow: 0 -2px 0 0 #170f22, 0 2px 0 0 #170f22, -2px 0 0 0 #170f22, 2px 0 0 0 #170f22, inset 2px 2px 0 0 #ffffff, inset -2px -2px 0 0 #d9cdb0;
   transition: transform 80ms steps(2); animation: sj-deal 0.25s steps(3) both; }
 .sj-card.red { color: #d63c34; }
+.sj-card.club { color: #1f5fd1; }
 .sj-card.trump { background: #fff0bf; box-shadow: 0 -2px 0 0 #170f22, 0 2px 0 0 #170f22, -2px 0 0 0 #170f22, 2px 0 0 0 #170f22, inset 2px 2px 0 0 #fffbe6, inset -2px -2px 0 0 #e2c46a; }
 .sj-card.tap { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .sj-card.sel { transform: translateY(-12px); animation: none;
@@ -29,6 +30,7 @@
 .sj-ctext { display: inline-flex; align-items: center; gap: 1px; margin: 0 2px; }
 .sj-ctext .sj-glyph { display: inline-block; }
 .sj-ctext.red { color: #ff8a80; }
+.sj-ctext.club { color: #8db4ff; }
 .sj-suitbox { display: inline-flex; padding: 1px 2px; background: #fbf6ea; }
 .sj-bids .sj-glyph, .sj-centerbox .sj-glyph { display: inline-block; vertical-align: middle; }
 
@@ -133,9 +135,10 @@ button.sj-chip { cursor: pointer; }
 .sj-clock.low { background: var(--evil); color: #fff; animation: sj-pulse 1s steps(2) infinite; }
 
 /* 扔臭鸡蛋 */
-.sj-egg-btn { cursor: pointer; background: none; border: 0; padding: 0; position: relative; }
-.sj-egg-btn::after { content: '扔蛋'; position: absolute; right: -4px; top: -8px; font-size: 9px; line-height: 1; padding: 1px 2px;
-  background: #e4e6b4; color: #170f22; box-shadow: 0 0 0 1px #170f22; }
+.sj-egg-btn { display: inline-flex; align-items: center; gap: 1px; padding: 2px 3px; background: rgba(14,10,28,0.55); box-shadow: 0 0 0 2px var(--line); cursor: pointer; }
+.sj-egg-btn:active { translate: 0 1px; }
+.sj-egg-btn.cool { opacity: 0.45; cursor: default; }
+.sj-egg-cd { font-size: 10px; color: var(--dim, #b8b0d8); min-width: 12px; }
 .sj-eggs { position: absolute; inset: 0; max-width: none !important; margin: 0 !important; pointer-events: none; z-index: 60; overflow: hidden; }
 .sj-egg { position: absolute; translate: -50% -50%; animation: sj-egg-fly var(--fly) cubic-bezier(.4,.1,.6,1) both; }
 @keyframes sj-egg-fly {
@@ -149,3 +152,10 @@ button.sj-chip { cursor: pointer; }
 .sj-egg-msg { position: absolute; left: 50%; top: 55%; translate: -50% 0; white-space: nowrap; font-size: 13px; padding: 4px 8px;
   background: rgba(90,70,20,0.95); color: #fff0bf; box-shadow: 0 0 0 3px var(--line); opacity: 0; animation: sj-splat 1.2s steps(4) both; }
 @media (prefers-reduced-motion: reduce) { .sj-egg { animation-duration: 1ms; } }
+
+/* host pause */
+.sj-paused { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 8px; background: rgba(14,10,28,0.72); }
+
+.sj-myclock { display: flex; align-items: center; margin: 5px 2px; }
+.sj-myclock .sj-clock { font-size: 14px; padding: 6px 4px; }

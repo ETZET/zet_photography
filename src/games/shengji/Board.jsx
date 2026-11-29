@@ -8,17 +8,18 @@ import { navigate } from '../../route';
 import { keepHostFirst } from '../room/seats';
 import { useImmersive, fullscreenTip } from '../room/immersive';
 import { CardRow, CardText, Hand, Suit } from './cards';
-import { PHONE } from './art';
-import { EggLayer, throwEgg, useEggCooldown } from './eggs';
+import { PHONE, EGG } from './art';
+import { EggLayer, throwEgg, useEggCooldown, eggWait } from './eggs';
 import { CardBack } from '../cards/PlayingCard';
 import { useFlick } from '../cards/DealFx';
 import {
   SUIT_SYM, SUIT_ZH, VARIANTS, KIND_ZH, BID_ZH, KITTY_SIZE, HAND_SIZE,
   ctxOf, sortHand, teamOf, isDefender, turnOf, playError, formatOf, leadKind, componentCount, hint, suitOf,
   dealtCount, dealEnd, dealMs, bidDeadline, visibleHand, bidOptions, declare, pass, finishDeal, bury, play, nextHand, rankZh,
-  sumPoints, winnerIndex, newGame, turnDeadline, timeoutMove,
+  sumPoints, winnerIndex, newGame, turnDeadline, timeoutMove, pauseGame, resumeGame,
 } from './shengjiRules';
 
+const TRICK_HOLD_MS = 2500; // pause after all four have played
 const TEAM_ZH = ['甲队', '乙队'];
 const TEAM_CLS = ['sj-team0', 'sj-team1'];
 
@@ -111,10 +112,20 @@ export default function Board({ room, myId, update, busy }) {
   const [panel, setPanel] = useState(null); // 'last' | 'menu' | 'rules'
   const act = fn => update(r => { fn(r.game, r); return r; });
   const dealing = g.step === 'deal';
-  // a finished trick stays on the felt for a moment (bots wait 1.6 s × timeScale before leading)
-  const recent = g.lastTrick && Date.now() - g.lastTrick.at < 1800;
+  // a finished trick stays on the felt for TRICK_HOLD_MS (timed from when this phone saw it, so
+  // clock differences between phones don't matter); nobody can lead the next one until then
+  const [seenTrick, setSeenTrick] = useState({ no: g.lastTrick?.no ?? null, at: 0 });
+  useEffect(() => {
+    if (g.lastTrick && g.lastTrick.no !== seenTrick.no) setSeenTrick({ no: g.lastTrick.no, at: Date.now() });
+  }, [g.lastTrick?.no]); // eslint-disable-line react-hooks/exhaustive-deps
+  const holding = !!g.lastTrick && g.lastTrick.no === seenTrick.no && Date.now() - seenTrick.at < TRICK_HOLD_MS * (g.timeScale ?? 1);
+  const recent = holding;
   const deadline = turnDeadline(g);
-  const now = useNow(dealing || recent || deadline != null, dealing ? 200 : 300);
+  const paused = !!g.paused;
+  const liveNow = useNow(!paused && (dealing || recent || deadline != null), dealing ? 200 : 300);
+  const now = paused ? g.paused.at : liveNow; // everything time-based freezes while paused
+  // keep the egg cool-down tag counting even when nothing else ticks
+  useNow(me >= 0 && eggWait(room.eggs, me, Date.now()) > 0, 1000);
   const secsLeft = deadline == null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
   useWakeLock(g.step !== 'end');
 
@@ -138,18 +149,18 @@ export default function Board({ room, myId, update, busy }) {
 
   // host closes the bidding when time is up
   useEffect(() => {
-    if (!isHost || !dealing) return undefined;
+    if (!isHost || !dealing || paused) return undefined;
     const t = setTimeout(() => act(x => finishDeal(x)), Math.max(0, bidDeadline(g) - Date.now()) + 60);
     return () => clearTimeout(t);
-  }, [isHost, dealing, g.dealStart]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [isHost, dealing, g.dealStart, paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // time's up: the host plays for whoever is on the clock; anyone else steps in if the host's phone is asleep
   useEffect(() => {
-    if (deadline == null) return undefined;
+    if (deadline == null || paused) return undefined;
     const late = isHost ? 150 : 4000 + 500 * Math.max(0, me);
     const t = setTimeout(() => act(x => { timeoutMove(x, Date.now()); }), Math.max(0, deadline - Date.now()) + late);
     return () => clearTimeout(t);
-  }, [deadline, isHost]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [deadline, isHost, paused]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const leave = async toHall => {
     setPanel(null);
@@ -192,8 +203,8 @@ export default function Board({ room, myId, update, busy }) {
     const passed = g.passes.includes(me);
     status = done
       ? <span className="c-dim">{passed ? '已过，等其他人…' : `发完了：还要亮主 / 反主吗？没人再亮就开始（${Math.max(0, Math.ceil((bidDeadline(g) - now) / 1000))} 秒）`}</span>
-      : <span className="c-dim">发牌中 {dealt}/{HAND_SIZE}，一人一张；拿到级牌 {rankZh(g.level)} 就能亮主</span>;
-    actions = btn(passed ? '已过' : '不亮', () => act(x => pass(x, me, Date.now())), { tone: 'dark', disabled: !done || passed, id: 'pass' });
+      : <span className="c-dim">发牌中 {dealt}/{HAND_SIZE} · 有级牌 {rankZh(g.level)} 就能亮主</span>;
+    actions = btn(passed ? '已过' : done ? '不亮' : '发牌中…', () => act(x => pass(x, me, Date.now())), { tone: 'dark', disabled: !done || passed, id: 'pass' });
   } else if (g.step === 'bury') {
     if (g.dealer === me) {
       const pts = sumPoints(sel);
@@ -209,7 +220,9 @@ export default function Board({ room, myId, update, busy }) {
     const mineX = leadCards ? g.hands[me].filter(c => suitOf(c, ctx) === X) : [];
     const shortSuit = myTurn && leadCards && mineX.length && mineX.length < leadCards.length ? mineX : null;
     const suitName = c => (suitOf(c, ctx) === 'T' ? '主牌' : SUIT_ZH[c[0]]);
-    if (!myTurn) status = <span className="c-dim">等 <Who id={g.seats[turn]} /> 出牌{sel.length ? <span className="c-gold" data-testid="presel"> · 已先选 {sel.length} 张，轮到你再点出牌</span> : ''}</span>;
+    const hold = holding && !g.trick.plays.length;
+    if (hold) status = <span className="c-dim" data-testid="trick-hold">这一轮结束，看一下…</span>;
+    else if (!myTurn) status = <span className="c-dim">等 <Who id={g.seats[turn]} /> 出牌{sel.length ? <span className="c-gold" data-testid="presel"> · 已先选 {sel.length} 张，轮到你再点出牌</span> : ''}</span>;
     else if (!sel.length) status = <span className="c-gold">{leadCards ? `轮到你跟 ${leadCards.length} 张` : '轮到你出牌'}</span>;
     else if (err && shortSuit && sel.length < leadCards.length && shortSuit.every(c => sel.includes(c))) {
       status = <span className="c-gold" data-testid="play-short">{suitName(leadCards[0])}只有 {shortSuit.length} 张，已选上；再任选 {leadCards.length - sel.length} 张</span>;
@@ -221,7 +234,7 @@ export default function Board({ room, myId, update, busy }) {
     } else status = <span className="c-good" data-testid="play-ok">可以出</span>;
     actions = [
       btn('提示', () => setSel(hint(g, me)), { tone: 'dark', disabled: !myTurn, id: 'hint' }),
-      btn('出牌', () => act(x => play(x, me, sel, Date.now())), { disabled: !myTurn || !sel.length || !!err, id: 'play', grow: true }),
+      btn('出牌', () => act(x => play(x, me, sel, Date.now())), { disabled: !myTurn || hold || !sel.length || !!err, id: 'play', grow: true }),
     ];
   }
   // my clock is nearly out: say what happens
@@ -241,7 +254,8 @@ export default function Board({ room, myId, update, busy }) {
   const throwOk = leadEntry?.throw && !leadEntry.tried;
 
   const eggReady = useEggCooldown();
-  const egg = seat => { if (me >= 0 && eggReady()) update(r => throwEgg(r, me, seat)); };
+  const eggLeft = me >= 0 ? Math.ceil(eggWait(room.eggs, me, Date.now()) / 1000) : 0;
+  const egg = seat => { if (me >= 0 && !eggLeft && eggReady()) update(r => { throwEgg(r, me, seat); return r; })?.catch?.(() => {}); };
   const clockOn = seat => secsLeft != null && (g.step === 'bury' ? g.dealer === seat : turn === seat);
   const spot = seat => {
     const rel = (seat - me + 4) % 4;
@@ -254,13 +268,16 @@ export default function Board({ room, myId, update, busy }) {
       <div key={seat} className={`sj-spot p${rel} ${turn === seat && g.step === 'play' ? 'turn' : ''}`} data-testid={`spot-${rel}`}>
         {rel !== 0 && (
           <div className="tags">
-            <button className="sj-egg-btn" onClick={() => egg(seat)} title="扔个臭鸡蛋催一催" data-testid={`egg-${rel}`}><Who id={g.seats[seat]} /></button>
+            <Who id={g.seats[seat]} />
             {g.dealer === seat && !dealing && <span className="px-tag gold">庄</span>}
             <span className="px-tag" title="手牌数">{left}</span>
             {clockOn(seat) && <Clock s={secsLeft} />}
+            <button className={`sj-egg-btn ${eggLeft ? 'cool' : ''}`} onClick={() => egg(seat)} disabled={!!eggLeft}
+              title={eggLeft ? `鸡蛋冷却中，还要 ${eggLeft} 秒` : '扔个臭鸡蛋催一催'} aria-label="扔臭鸡蛋" data-testid={`egg-${rel}`}>
+              <PixelSprite pixels={EGG} scale={2} />{eggLeft ? <span className="sj-egg-cd">{eggLeft}</span> : null}
+            </button>
           </div>
         )}
-        {rel === 0 && clockOn(seat) && <div className="tags"><Clock s={secsLeft} /></div>}
         <div className={`sj-slot ${isWin ? 'win' : ''}`}>
           {p && <CardRow ids={p.cards} ctx={ctx} maxW={maxW} />}
           {bid && <CardRow ids={bid.cards} ctx={ctx} maxW={maxW} />}
@@ -275,7 +292,7 @@ export default function Board({ room, myId, update, busy }) {
       const opts = bidOptions(g, me, visibleHand(g, me, now));
       return (
         <div className="sj-centerbox" data-testid="deal-center">
-          {now < dealEnd(g) && <DealFlyer g={g} />}
+          {now < dealEnd(g) && !paused && <DealFlyer g={g} />}
           <div className="sj-dealbar" aria-hidden><i style={{ width: `${(dealt / HAND_SIZE) * 100}%` }} /></div>
           <div className="fs-12">{g.bid
             ? <><Who id={g.seats[g.bid.seat]} /> {g.bid.suit ? <>亮 <Suit s={g.bid.suit} scale={1.5} color="#f5c542" /> {g.bid.strength >= 2 ? '一对' : ''}</> : `${BID_ZH[g.bid.strength]}：无主`}</>
@@ -348,6 +365,10 @@ export default function Board({ room, myId, update, busy }) {
       <div className="sj-bar" data-testid="topbar">
         <button className="sj-chip" onClick={() => leave(true)} data-testid="exit-game">退出</button>
         <button className="sj-chip" onClick={() => setPanel('menu')} data-testid="menu" aria-label="菜单">☰</button>
+        {isHost && ['deal', 'bury', 'play'].includes(g.step) && (
+          <button className={`sj-chip ${paused ? 'gold' : ''}`} disabled={busy} data-testid="pause"
+            onClick={() => act(x => (x.paused ? resumeGame(x, Date.now()) : pauseGame(x, Date.now())))}>{paused ? '继续' : '暂停'}</button>
+        )}
         <span className="sj-chip">第 {g.hand} 局</span>
         {!dealing ? <SuitTag trump={g.trump} /> : <span className="sj-chip">亮主中</span>}
         <span className="sj-chip">打 <b className="c-gold">{rankZh(g.level)}</b></span>
@@ -367,7 +388,14 @@ export default function Board({ room, myId, update, busy }) {
         <div className="sj-cell right">{spot(order[2])}</div>
         <div className="sj-cell status"><div className="sj-status" data-testid="status">{status}</div></div>
         <div className="sj-cell me">{spot(order[3])}</div>
-        <div className="sj-cell actions"><div className="sj-actions">{actions}</div></div>
+        <div className="sj-cell actions"><div className="sj-actions">{clockOn(me) && <span className="sj-myclock"><Clock s={secsLeft} /></span>}{actions}</div></div>
+        {paused && (
+          <div className="sj-paused" data-testid="paused">
+            <div className="fs-24 c-gold shadow-px">暂停中</div>
+            <div className="fs-12 c-dim mt-1">{isHost ? '计时和发牌都停了；可以先看牌、选牌。' : <>房主 <Who id={room.hostId} /> 暂停了游戏，计时停了，可以先看牌、选牌</>}</div>
+            {isHost && <button className="px-btn gold mt-3" disabled={busy} onClick={() => act(x => resumeGame(x, Date.now()))} data-testid="resume-game">继续游戏</button>}
+          </div>
+        )}
       </div>
 
       <div className="sj-handwrap">

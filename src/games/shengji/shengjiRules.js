@@ -494,7 +494,24 @@ export function bidOptions(g, seat, cards) {
   return out;
 }
 
+// ------------------------------------------------------------- pause ---
+/** Host pause: the deal, the bidding window and the turn clock all stop. */
+export function pauseGame(g, now = Date.now()) {
+  if (!g.paused && ['deal', 'bury', 'play'].includes(g.step)) g.paused = { at: now };
+  return g;
+}
+export function resumeGame(g, now = Date.now()) {
+  if (!g.paused) return g;
+  const d = Math.max(0, now - g.paused.at);
+  if (g.step === 'deal') g.dealStart += d;
+  if (g.turnAt != null) g.turnAt += d;
+  g.paused = null;
+  return g;
+}
+const PAUSED = '房主暂停了游戏';
+
 export function declare(g, seat, { suit, strength }, now = Date.now()) {
+  if (g.paused) throw new Error(PAUSED);
   if (g.step !== 'deal') throw new Error('发牌已经结束了');
   if (now > bidDeadline(g)) throw new Error('亮主时间已过');
   // only cards already dealt count (a little slack for clock skew between phones)
@@ -508,7 +525,7 @@ export function declare(g, seat, { suit, strength }, now = Date.now()) {
 }
 
 export function pass(g, seat, now = Date.now()) {
-  if (g.step !== 'deal') return g;
+  if (g.step !== 'deal' || g.paused) return g;
   if (!g.passes.includes(seat)) g.passes.push(seat);
   if (g.passes.length === 4 && now >= dealEnd(g)) finishDeal(g);
   return g;
@@ -516,7 +533,7 @@ export function pass(g, seat, now = Date.now()) {
 
 /** End of the bidding: set trump + 庄家, give the 底牌 to the 庄家. */
 export function finishDeal(g) {
-  if (g.step !== 'deal') return g;
+  if (g.step !== 'deal' || g.paused) return g;
   if (g.bid) {
     g.trump = g.bid.suit;
     if (g.dealer == null) g.dealer = g.bid.seat;
@@ -540,6 +557,7 @@ export function finishDeal(g) {
 }
 
 export function bury(g, seat, ids) {
+  if (g.paused) throw new Error(PAUSED);
   if (g.step !== 'bury') throw new Error('现在不是扣底的时候');
   if (seat !== g.dealer) throw new Error('只有庄家扣底');
   if (ids.length !== KITTY_SIZE) throw new Error(`要扣 ${KITTY_SIZE} 张（现在选了 ${ids.length} 张）`);
@@ -565,7 +583,7 @@ export function turnDeadline(g) {
 /** Time's up: 扣底 / play the hint for whoever is on the clock. Returns true if it moved. */
 export function timeoutMove(g, now = Date.now()) {
   const dl = turnDeadline(g);
-  if (dl == null || now < dl) return false;
+  if (g.paused || dl == null || now < dl) return false;
   if (g.step === 'bury') { bury(g, g.dealer, botBury(g, g.dealer)); return true; }
   const seat = turnOf(g);
   let ids = hint(g, seat);
@@ -580,6 +598,7 @@ export const isDefender = (g, seat) => teamOf(seat) !== teamOf(g.dealer);
 
 /** Dry-run check of a play; null = legal. */
 export function playError(g, seat, ids) {
+  if (g.paused) return PAUSED;
   if (g.step !== 'play') return '现在不能出牌';
   if (turnOf(g) !== seat) return '还没轮到你';
   if (!g.trick.plays.length) return leadError(g, seat, ids);

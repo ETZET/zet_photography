@@ -6,7 +6,7 @@ import PixelSprite from '../pixel/PixelSprite';
 import { Who } from '../avalon/ui';
 import { EGG, SPLAT } from './art';
 
-export const EGG_COOLDOWN_MS = 2500;
+export const EGG_COOLDOWN_MS = 15000; // one egg per player every 15 s
 const FLY_MS = 650;
 const SHOW_MS = 1900;
 // where each seat sits on screen, by its place relative to the viewer (0 = me, 1 = right, 2 = top, 3 = left)
@@ -14,7 +14,8 @@ const POS = [[50, 74], [90, 40], [50, 14], [10, 40]];
 
 /** Add an egg to the room (call inside update). */
 export function throwEgg(r, from, to, now = Date.now()) {
-  const keep = (r.eggs || []).filter(e => now - e.at < 8000).slice(-5);
+  if (eggWait(r.eggs, from, now) > 0) throw new Error('鸡蛋还在冷却');
+  const keep = (r.eggs || []).filter(e => now - e.at < EGG_COOLDOWN_MS + 5000).slice(-8);
   r.eggs = [...keep, { id: `${now}-${from}-${Math.random().toString(36).slice(2, 6)}`, from, to, at: now }];
   return r;
 }
@@ -84,12 +85,18 @@ export function EggLayer({ eggs = [], me, seats }) {
   );
 }
 
-/** Cool-down so one tap = one egg. */
+/** ms until this seat may throw again (0 = ready). */
+export function eggWait(eggs = [], from, now = Date.now()) {
+  const last = Math.max(0, ...eggs.filter(e => e.from === from).map(e => e.at));
+  return Math.max(0, last + EGG_COOLDOWN_MS - now);
+}
+
+/** Local guard against double taps before the room catches up. */
 export function useEggCooldown() {
   const last = useRef(0);
   return () => {
     const now = Date.now();
-    if (now - last.current < EGG_COOLDOWN_MS) return false;
+    if (now - last.current < 1000) return false;
     last.current = now;
     return true;
   };

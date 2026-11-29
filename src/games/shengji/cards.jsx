@@ -2,17 +2,18 @@
 // phone hand (1–3 overlapping rows that always fit the screen width).
 import { useLayoutEffect, useRef, useState } from 'react';
 import PixelSprite from '../pixel/PixelSprite';
-import { RED, isTrump, rankZh } from './shengjiRules';
+import { RED, isTrump, rankZh, suitOf } from './shengjiRules';
 import './shengji.css';
 
 const GLYPHS = {
   S: ['...#...', '..###..', '.#####.', '#######', '#######', '.#.#.#.', '...#...', '..###..'],
   H: ['.##.##.', '#######', '#######', '#######', '.#####.', '..###..', '...#...', '.......'],
-  C: ['..###..', '..###..', '##.#.##', '#######', '##.#.##', '...#...', '..###..', '.......'],
+  // three round leaves on a thin neck + stem (9×9; drawn at 8/9 scale so it matches the others' height)
+  C: ['...###...', '..#####..', '..#####..', '...###...', '.##.#.##.', '#########', '.##.#.##.', '....#....', '...###...'],
   D: ['...#...', '..###..', '.#####.', '#######', '.#####.', '..###..', '...#...', '.......'],
   X: ['#.....#', '.#...#.', '..#.#..', '...#...', '..#.#..', '.#...#.', '#.....#', '.......'],
 };
-const INK = { red: '#d63c34', black: '#241c30', gold: '#a8701a' };
+const INK = { red: '#d63c34', black: '#241c30', gold: '#a8701a', blue: '#1f5fd1' }; // 梅花 is blue so it never reads as 黑桃
 const glyphPixels = {};
 function glyph(s, color) {
   const k = `${s}:${color}`;
@@ -21,8 +22,8 @@ function glyph(s, color) {
 }
 
 export function Suit({ s, scale = 2, color }) {
-  const c = color || (RED[s] ? INK.red : INK.black);
-  return <PixelSprite pixels={glyph(s, c)} scale={scale} className="sj-glyph" />;
+  const c = color || (RED[s] ? INK.red : s === 'C' ? INK.blue : INK.black);
+  return <PixelSprite pixels={glyph(s, c)} scale={s === 'C' ? scale * 8 / 9 : scale} className="sj-glyph" />;
 }
 
 /** Inline text like "♠A" using pixel glyphs (for logs / banners on dark backgrounds). */
@@ -30,8 +31,8 @@ export function CardText({ id, light = true }) {
   if (id[0] === 'X') return <span className={id[1] === 'B' ? 'c-evil' : light ? 'c-ink' : ''}>{id[1] === 'B' ? '大王' : '小王'}</span>;
   const red = RED[id[0]];
   return (
-    <span className={`sj-ctext ${red ? 'red' : light ? 'blk-l' : 'blk'}`}>
-      <Suit s={id[0]} scale={1.5} color={red ? '#ff8a80' : light ? '#f6ecd2' : INK.black} />{rankZh(id[1])}
+    <span className={`sj-ctext ${red ? 'red' : id[0] === 'C' ? 'club' : light ? 'blk-l' : 'blk'}`}>
+      <Suit s={id[0]} scale={1.5} color={red ? '#ff8a80' : id[0] === 'C' ? (light ? '#8db4ff' : INK.blue) : light ? '#f6ecd2' : INK.black} />{rankZh(id[1])}
     </span>
   );
 }
@@ -41,7 +42,7 @@ export function Card({ id, ctx, size = 'lg', sel, dim, style, onClick, testid })
   const joker = id[0] === 'X';
   const red = joker ? id[1] === 'B' : RED[id[0]];
   const trump = ctx && isTrump(id, ctx);
-  const cls = ['sj-card', size, red ? 'red' : 'blk', trump && 'trump', sel && 'sel', dim && 'dim', onClick && 'tap'].filter(Boolean).join(' ');
+  const cls = ['sj-card', size, red ? 'red' : id[0] === 'C' ? 'club' : 'blk', trump && 'trump', sel && 'sel', dim && 'dim', onClick && 'tap'].filter(Boolean).join(' ');
   const glyphScale = size === 'lg' ? 1.7 : size === 'sm' ? 1.2 : 1;
   return (
     <div className={cls} style={style} onClick={onClick} data-card={id} data-testid={testid} role={onClick ? 'button' : undefined} aria-pressed={onClick ? !!sel : undefined}>
@@ -95,7 +96,16 @@ export function Hand({ ids, ctx, selected = [], onToggle, cw = 44, ch = 62, minS
   let rows = 1;
   while (rows < maxRows && n > 1 && (W - cw) / (Math.ceil(n / rows) - 1) < minStride) rows += 1;
   const per = Math.ceil(n / rows) || 1;
-  const stride = per > 1 ? Math.min(cw + 6, (W - cw) / (per - 1)) : 0;
+  // a small gap where the suit changes (主 | ♠ | ♥ …) so groups are easy to tell apart
+  const grp = ids.map(id => suitOf(id, ctx));
+  const breakAt = i => i % per !== 0 && grp[i] !== grp[i - 1];
+  const breaksInRow = r => ids.slice(r * per, r * per + per).filter((_, j) => breakAt(r * per + j)).length;
+  const maxBreaks = Math.max(0, ...Array.from({ length: rows }, (_, r) => breaksInRow(r)));
+  // only spend width the cards don't need (each keeps at least minStride)
+  const gap = per > 1 && maxBreaks ? Math.max(0, Math.min(10, (W - cw - minStride * (per - 1)) / maxBreaks)) : 0;
+  const stride = per > 1 ? Math.min(cw + 6, (W - cw - maxBreaks * gap) / (per - 1)) : 0;
+  const shift = ids.map(() => 0);
+  for (let i = 1; i < n; i++) shift[i] = i % per === 0 ? 0 : shift[i - 1] + (breakAt(i) ? gap : 0);
   const rowGap = Math.round(ch * 0.62);
   const height = ch + (rows - 1) * rowGap + 14;
   const sel = new Set(selected);
@@ -105,10 +115,10 @@ export function Hand({ ids, ctx, selected = [], onToggle, cw = 44, ch = 62, minS
         const r = Math.floor(i / per);
         const c = i % per;
         const inRow = Math.min(per, n - r * per);
-        const offset = (W - (cw + stride * (inRow - 1))) / 2;
+        const offset = (W - (cw + stride * (inRow - 1) + breaksInRow(r) * gap)) / 2;
         return (
           <Card key={id} id={id} ctx={ctx} size="lg" sel={sel.has(id)} testid="hand-card"
-            style={{ left: offset + c * stride, top: 14 + r * rowGap, zIndex: i + 1, width: cw, height: ch }}
+            style={{ left: offset + c * stride + shift[i], top: 14 + r * rowGap, zIndex: i + 1, width: cw, height: ch }}
             onClick={onToggle ? () => onToggle(id) : undefined} />
         );
       })}

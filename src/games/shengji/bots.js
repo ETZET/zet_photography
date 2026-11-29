@@ -23,7 +23,7 @@ function seeded(...xs) {
 /** One bot action (mutates r.game). Returns false if no bot has anything to do. */
 export function botStep(room, now = Date.now()) {
   const g = room.game;
-  if (room.phase !== 'game' || !g) return false;
+  if (room.phase !== 'game' || !g || g.paused) return false;
   const isBot = seat => room.players.find(p => p.id === g.seats[seat])?.isBot;
   switch (g.step) {
     case 'deal': {
@@ -71,7 +71,7 @@ export function useBots(room, isHost, update) {
     const ts = g.timeScale ?? 1;
     let delay = 650 * ts;
     // leave the finished trick on the table for a moment before a bot leads again
-    if (g.step === 'play' && !g.trick.plays.length && g.lastTrick) delay = Math.max(delay, g.lastTrick.at + 1600 * ts - Date.now());
+    if (g.step === 'play' && !g.trick.plays.length && g.lastTrick) delay = Math.max(delay, g.lastTrick.at + 2800 * ts - Date.now());
     const t = setTimeout(() => update(r => { botStep(r, Date.now()); return r; }), Math.max(40, delay));
     return () => clearTimeout(t);
   }, [room, active, update, tick]); // eslint-disable-line react-hooks/exhaustive-deps
