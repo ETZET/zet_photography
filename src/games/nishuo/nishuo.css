@@ -1,0 +1,63 @@
+/* 你说我猜 */
+.ns-team0 { color: #f5c542; }
+.ns-team1 { color: #7fe0c8; }
+.px-tag.ns-team0 { background: #f5c542; color: #2a1a05; }
+.px-tag.ns-team1 { background: #2f9c86; color: #f6ecd2; }
+.ns-e { color: #7fd67f; } .ns-m { color: #f5c542; } .ns-h { color: #ff7a6b; }
+
+/* theme picker */
+.ns-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.ns-theme { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 10px 12px; background: var(--panel-lo); color: var(--ink);
+  box-shadow: 0 0 0 3px var(--line); cursor: pointer; text-align: left; }
+.ns-theme.on { background: #2b2150; box-shadow: 0 0 0 3px var(--gold); }
+.ns-theme:disabled { cursor: default; }
+.ns-theme:not(.on) { opacity: 0.75; }
+.ns-diff { display: flex; align-items: center; gap: 6px; width: 100%; font-size: 12px; }
+.ns-diff b { color: var(--gold); min-width: 22px; }
+.ns-pips { display: inline-flex; gap: 2px; }
+.ns-pips i { width: 9px; height: 9px; background: #3b2f6c; box-shadow: 0 0 0 1px #170f22; }
+.ns-pips i.on { background: #ff7a6b; }
+.ns-pips i.half { background: linear-gradient(90deg, #ff7a6b 50%, #3b2f6c 50%); }
+.ns-split { flex: 1; display: flex; height: 6px; min-width: 40px; box-shadow: 0 0 0 1px #170f22; }
+.ns-split i { display: block; height: 100%; }
+.ns-split .e { background: #7fd67f; } .ns-split .m { background: #f5c542; } .ns-split .h { background: #ff7a6b; }
+
+/* scoreboard */
+.ns-scores { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.ns-score { display: flex; flex-direction: column; align-items: center; padding: 8px; background: var(--panel-lo); box-shadow: 0 0 0 3px var(--line); }
+.ns-score.mine { box-shadow: 0 0 0 3px currentColor; }
+.ns-score b { line-height: 1.1; }
+.fs-32 { font-size: 32px; }
+.ns-big { font-size: 64px; line-height: 1.1; color: var(--gold); text-shadow: 3px 3px 0 #170f22; }
+
+/* watchers */
+.ns-watch.opp { box-shadow: 0 0 0 3px var(--evil, #c94a4a); }
+.ns-foul { width: 100%; max-width: 360px; padding: 26px 10px 30px; font-size: 40px; color: #fff; background: #c93a3a; cursor: pointer;
+  box-shadow: 0 0 0 4px #170f22, inset 0 -8px 0 #8e2424; }
+.ns-foul:active { translate: 0 3px; box-shadow: 0 0 0 4px #170f22, inset 0 -3px 0 #8e2424; }
+.ns-foul:disabled { opacity: 0.4; }
+
+/* revealed words */
+.ns-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.ns-w { display: inline-flex; flex-direction: column; align-items: center; padding: 4px 8px 3px; font-size: 16px; background: var(--panel-lo); box-shadow: 0 0 0 2px var(--line); }
+.ns-w small { font-size: 10px; opacity: 0.8; }
+.ns-w.ok { background: #2c6b3a; }
+.ns-w.skip { background: #5a4a20; }
+.ns-w.foul { background: #7a2430; }
+.ns-w.time { opacity: 0.6; }
+
+/* the forehead screen */
+.ns-forehead { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: #0e0a1c; color: #fbf6ea; text-align: center; user-select: none; -webkit-user-select: none; touch-action: manipulation;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); transition: background 0.1s steps(2); }
+.ns-forehead.flash-ok { background: #2f8f45; }
+.ns-forehead.flash-skip, .ns-forehead.flash-noskip { background: #9a6a12; }
+.ns-forehead.flash-foul { background: #b3262f; }
+.ns-count .ns-big { font-size: 120px; }
+.ns-hud { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: center; gap: 24px; font-size: 22px; z-index: 2; pointer-events: none; }
+.ns-word { font-size: clamp(48px, 14vw, 150px); line-height: 1.1; padding: 0 4vw; word-break: keep-all; overflow-wrap: anywhere; text-shadow: 4px 4px 0 #170f22; z-index: 2; pointer-events: none; }
+.ns-taps { position: absolute; inset: 0; display: grid; grid-template-columns: 1fr 1fr; z-index: 1; }
+.ns-taps button { background: transparent; color: rgba(251,246,234,0.25); font-size: 18px; display: flex; align-items: flex-end; justify-content: center; padding-bottom: max(14px, env(safe-area-inset-bottom)); cursor: pointer; }
+.ns-taps button:active { background: rgba(255,255,255,0.06); }
+.ns-taps button:disabled { color: rgba(251,246,234,0.08); }
+.ns-flip { position: absolute; z-index: 3; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); font-size: 11px; color: rgba(251,246,234,0.35); background: none; }
