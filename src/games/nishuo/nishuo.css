@@ -51,7 +51,7 @@
   background: #0e0a1c; color: #fbf6ea; text-align: center; user-select: none; -webkit-user-select: none; touch-action: manipulation;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); transition: background 0.1s steps(2); }
 .ns-forehead.flash-ok { background: #2f8f45; }
-.ns-forehead.flash-skip, .ns-forehead.flash-noskip { background: #9a6a12; }
+.ns-forehead.flash-skip { background: #9a6a12; }
 .ns-forehead.flash-foul { background: #b3262f; }
 .ns-count .ns-big { font-size: 120px; }
 .ns-hud { position: absolute; top: max(10px, env(safe-area-inset-top)); left: 0; right: 0; display: flex; justify-content: center; gap: 24px; font-size: 22px; z-index: 2; pointer-events: none; }

@@ -6,7 +6,7 @@ import { requestSwap, answerSwap, cancelSwap, hostSwap, pendingFrom, pendingTo }
 import { Who, useConfirm } from '../avalon/ui';
 import { THEMES } from './words.js';
 import {
-  MIN_PLAYERS, MAX_PLAYERS, TEAM_ZH, TIME_OPTS, ROUND_OPTS, LEVEL_OPTS, MAX_SKIPS, defaultConfig, themeStats, poolOf, teamOfSeat, newGame,
+  MIN_PLAYERS, MAX_PLAYERS, TEAM_ZH, TIME_OPTS, ROUND_OPTS, LEVEL_OPTS, defaultConfig, themeStats, poolOf, teamOfSeat, newGame, freshCount,
 } from './nishuoRules';
 import { addBot } from './bots';
 
@@ -34,6 +34,7 @@ export default function Lobby({ room, myId, update, busy }) {
   const missing = Math.max(0, MIN_PLAYERS - n);
   const rules = { ...defaultConfig().rules, ...(room.config?.rules || {}) };
   const pool = poolOf(rules);
+  const fresh = freshCount(pool, room.seen);
   const [copied, setCopied] = useState(false);
   const [picked, setPicked] = useState(null);
   const outgoing = pendingFrom(room, myId);
@@ -67,7 +68,7 @@ export default function Lobby({ room, myId, update, busy }) {
     setRule('themes', cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]);
   };
   const start = () => update(r => {
-    r.game = newGame(r.players, { ...defaultConfig().rules, ...(r.config?.rules || {}) });
+    r.game = newGame(r.players, { ...defaultConfig().rules, ...(r.config?.rules || {}) }, { seen: r.seen });
     r.phase = 'game';
     r.round = (r.round || 0) + 1;
     return r;
@@ -160,7 +161,7 @@ export default function Lobby({ room, myId, update, busy }) {
             </div>
           ))}
           <ul className="fs-12 c-dim leading-relaxed list-disc pl-5">
-            <li>猜的人把手机横着举在额头上；猜对往下翻，跳过往上翻（每次上场最多跳过 {MAX_SKIPS} 个）。</li>
+            <li>猜的人把手机横着举在额头上；猜对往下翻，跳过往上翻（跳过不限次数）。</li>
             <li>队友可以说也可以比划，但不能说出词里的任何一个字。</li>
             <li>对方队发现犯规就在自己手机上按「犯规」：这个词作废，不扣分。</li>
           </ul>
@@ -171,6 +172,7 @@ export default function Lobby({ room, myId, update, busy }) {
             <button className="px-btn gold lg block" disabled={busy || missing > 0 || pool.length < 30} onClick={start} data-testid="start-game">
               {missing > 0 ? `还差 ${missing} 人` : pool.length < 30 ? '多选几个主题' : `开始 · ${rules.themes.length} 个主题 ${pool.length} 词`}
             </button>
+            {room.seen?.length > 0 && <div className="fs-12 c-dim text-center mt-1" data-testid="fresh">这个房间已经出过 {room.seen.length} 个词；这次选的词里还有 {fresh} 个没出过，会先出这些</div>}
           </div>
         ) : (
           <div className="px-frame pad text-center c-dim">等待房主开始…</div>

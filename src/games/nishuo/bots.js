@@ -1,6 +1,6 @@
 // Dev-only bots so one person can try a whole game locally (the host tab drives them).
 import { useEffect } from 'react';
-import { MAX_PLAYERS, MAX_SKIPS, currentId, ready, mark, foul } from './nishuoRules.js';
+import { MAX_PLAYERS, currentId, ready, mark, foul, noteSeen } from './nishuoRules.js';
 
 const IS_DEV = !!import.meta.env?.DEV;
 const BOT_NAMES = ['阿猫', '阿狗', '大壮', '小葵', '老王', '豆豆', '七七', '饺子', '团子', '奶茶', '可乐'];
@@ -23,7 +23,7 @@ export function botPlan(room, now = Date.now()) {
   if (g.step === 'play' && now < g.turn.endAt) {
     const wait = Math.max(0, g.turn.startAt - now) + 1800 + Math.random() * 2500;
     if (isBot(cur)) {
-      return { delay: wait, run: r => { const t = r.game.turn; if (!t) return; mark(r.game, cur, Math.random() < 0.75 || t.skips >= MAX_SKIPS ? 'ok' : 'skip', Date.now()); } };
+      return { delay: wait, run: r => { const t = r.game.turn; if (!t) return; mark(r.game, cur, Math.random() < 0.75 ? 'ok' : 'skip', Date.now()); } };
     }
     const opp = g.seats.find(id => isBot(id) && g.teams[id] !== g.turn.team);
     if (opp && Math.random() < 0.08) return { delay: wait, run: r => foul(r.game, opp, Date.now()) };
@@ -36,7 +36,7 @@ export function useBots(room, isHost, update) {
     if (!IS_DEV || !isHost || !room?.players.some(p => p.isBot)) return undefined;
     const p = botPlan(room);
     if (!p) return undefined;
-    const t = setTimeout(() => update(r => { try { p.run(r); } catch { /* stale */ } return r; }), p.delay);
+    const t = setTimeout(() => update(r => { try { p.run(r); } catch { /* stale */ } return noteSeen(r); }), p.delay);
     return () => clearTimeout(t);
   }, [room, isHost, update]);
 }

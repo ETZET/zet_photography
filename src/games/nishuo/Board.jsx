@@ -1,14 +1,14 @@
 // 你说我猜 in-game screens:
-//  - the guesser: a full-screen forehead display (huge word, tilt down = 猜对, up = 跳过)
+//  - the guesser: a full-screen forehead display (huge word, nod down = 猜对, head back = 跳过)
 //  - their teammates: clock + "看他额头上的手机" (the word is only on the forehead)
 //  - the other team: clock + a big 犯规 button
 //  - between turns: last turn's words revealed + scoreboard; the next guesser taps 准备
 import { useEffect, useRef, useState } from 'react';
 import { Who, useConfirm, Confetti } from '../avalon/ui';
 import { useImmersive } from '../room/immersive';
-import { askMotion, useTilt } from './tilt';
+import { askMotion, useTilt, useCalibrate } from './tilt';
 import {
-  TEAM_ZH, MAX_SKIPS, D_ZH, THEME_BY_ID, currentId, curWord, ready, mark, foul, finishTurn, teamTurns, winner, leaders, newGame,
+  TEAM_ZH, D_ZH, THEME_BY_ID, currentId, curWord, ready, mark, foul, finishTurn, teamTurns, winner, leaders, newGame, noteSeen,
 } from './nishuoRules';
 
 const TEAM_CLS = ['ns-team0', 'ns-team1'];
@@ -94,7 +94,7 @@ function TurnWords({ g, t }) {
 /** The guesser's forehead screen. */
 function Forehead({ g, me, act, now }) {
   useImmersive();
-  const [flip, setFlip] = useState(() => { try { return localStorage.getItem('nishuo:flip') === '1'; } catch { return false; } });
+  const [flip, setFlip] = useState(() => { try { return localStorage.getItem('nishuo:flip2') === '1'; } catch { return false; } });
   const t = g.turn;
   const counting = now < t.startAt;
   const left = Math.max(0, Math.ceil((t.endAt - now) / 1000));
@@ -120,12 +120,14 @@ function Forehead({ g, me, act, now }) {
     if (s != null && s !== lastTick.current && s > 0) beep('tick');
     lastTick.current = s;
   }, [counting, left, now, t.startAt]);
+  // right after 准备好了 the phone is still in hand, being looked at: learn the z sign
+  const [cal, setCal] = useState(true);
+  useEffect(() => { const tm = setTimeout(() => setCal(false), 1200); return () => clearTimeout(tm); }, []);
+  useCalibrate(cal && counting);
   const live = !counting && left > 0;
   const doMark = r => live && act(x => mark(x, me, r, Date.now()));
   useTilt(live, dir => {
-    if (dir === 'down') doMark('ok');
-    else if (t.skips < MAX_SKIPS) doMark('skip');
-    else { setFlash('noskip'); setTimeout(() => setFlash(null), 700); }
+    doMark(dir === 'down' ? 'ok' : 'skip');
   }, flip);
   const ok = t.words.filter(x => x.r === 'ok').length;
   return (
@@ -134,19 +136,19 @@ function Forehead({ g, me, act, now }) {
         <div className="ns-count">
           <div className="ns-big">{Math.max(1, Math.ceil((t.startAt - now) / 1000))}</div>
           <div className="fs-18">把手机横着举到额头上，屏幕朝外</div>
-          <div className="fs-12 c-dim mt-2">猜对：手机往下翻 · 跳过：往上翻</div>
+          <div className="fs-12 c-dim mt-2">猜对：低头往下翻 · 跳过：仰头往上翻</div>
         </div>
       ) : left <= 0 ? (
         <div className="ns-count"><div className="ns-big fs-48">时间到！</div></div>
       ) : (
         <>
-          <div className="ns-hud"><span className={left <= 10 ? 'c-evil' : ''} data-testid="fh-clock">{left}″</span><span>猜对 {ok}</span><span>跳过 {MAX_SKIPS - t.skips}</span></div>
-          <div className="ns-word" data-testid="fh-word">{flash === 'ok' ? '猜对！' : flash === 'skip' ? '跳过' : flash === 'foul' ? '犯规！' : flash === 'noskip' ? '跳过用完了' : cur?.w}</div>
+          <div className="ns-hud"><span className={left <= 10 ? 'c-evil' : ''} data-testid="fh-clock">{left}″</span><span>猜对 {ok}</span><span>跳过 {t.skips}</span></div>
+          <div className="ns-word" data-testid="fh-word">{flash === 'ok' ? '猜对！' : flash === 'skip' ? '跳过' : flash === 'foul' ? '犯规！' : cur?.w}</div>
           <div className="ns-taps">
-            <button onClick={() => (t.skips < MAX_SKIPS ? doMark('skip') : null)} disabled={t.skips >= MAX_SKIPS} data-testid="tap-skip">跳过</button>
+            <button onClick={() => doMark('skip')} data-testid="tap-skip">跳过</button>
             <button onClick={() => doMark('ok')} data-testid="tap-ok">猜对</button>
           </div>
-          <button className="ns-flip" onClick={() => { const v = !flip; setFlip(v); try { localStorage.setItem('nishuo:flip', v ? '1' : '0'); } catch { /* ignore */ } }}>
+          <button className="ns-flip" onClick={() => { const v = !flip; setFlip(v); try { localStorage.setItem('nishuo:flip2', v ? '1' : '0'); } catch { /* ignore */ } }}>
             {flip ? '方向：已反转' : '翻的方向反了？'}
           </button>
         </>
@@ -159,7 +161,7 @@ export default function Board({ room, myId, update, busy }) {
   const confirm = useConfirm();
   const g = room.game;
   const isHost = room.hostId === myId;
-  const act = fn => update(r => { fn(r.game, r); return r; });
+  const act = fn => update(r => { fn(r.game, r); return noteSeen(r); });
   const playing = g.step === 'play';
   const now = useNow(playing, 200);
   useWakeLock(g.step !== 'end');
@@ -167,6 +169,7 @@ export default function Board({ room, myId, update, busy }) {
   const meGuess = guesser === myId;
   const myTeam = g.teams[myId];
   const t = g.turn;
+  useCalibrate(g.step === 'ready' && meGuess); // reading the 准备好了 screen: phone in hand, screen up
 
   // time's up: the guesser's phone ends the turn; the host steps in a bit later if it's asleep
   useEffect(() => {
@@ -214,7 +217,7 @@ export default function Board({ room, myId, update, busy }) {
           <div className="grid grid-cols-2 gap-2">
             <button className="px-btn dark" onClick={toLobby} data-testid="to-lobby">回大厅</button>
             <button className="px-btn gold" disabled={busy} data-testid="again"
-              onClick={() => update(r => { r.game = newGame(r.players, g.rules); r.round = (r.round || 0) + 1; return r; })}>再来一局</button>
+              onClick={() => update(r => { r.game = newGame(r.players, g.rules, { seen: r.seen }); r.round = (r.round || 0) + 1; return r; })}>再来一局</button>
           </div>
         ) : <div className="px-frame pad text-center c-dim">等房主开下一局…</div>}
       </div>
@@ -230,7 +233,7 @@ export default function Board({ room, myId, update, busy }) {
         meGuess ? (
           <div className="px-frame gold pad text-center" data-testid="my-turn">
             <div className="fs-32 c-gold shadow-px">轮到你猜了！</div>
-            <p className="fs-12 c-dim mt-2">点「准备好了」后倒数 3 秒，把手机横着举到额头上，屏幕朝外。<br />队友描述或比划，你来猜：猜对手机往下翻，跳过往上翻（最多 {MAX_SKIPS} 次）。<br />也可以直接点屏幕左右两边。</p>
+            <p className="fs-12 c-dim mt-2">点「准备好了」后倒数 3 秒，把手机横着举到额头上，屏幕朝外。<br />队友描述或比划，你来猜：猜对就低头把手机往下翻，跳过就仰头往上翻（不限次数）。<br />也可以直接点屏幕左右两边。</p>
             <button className="px-btn gold lg mt-4" disabled={busy} data-testid="ready"
               onClick={async () => { await askMotion(); beep('tick'); act(x => ready(x, myId, Date.now())); }}>准备好了</button>
           </div>
@@ -246,7 +249,7 @@ export default function Board({ room, myId, update, busy }) {
         <div className={`px-frame pad text-center ns-watch ${myTeam === t.team ? 'mate' : 'opp'}`} data-testid="watch">
           <div className="fs-12"><Who id={guesser} /> 在猜 · <span className={TEAM_CLS[t.team]}>{TEAM_ZH[t.team]}</span></div>
           <div className={`ns-big ${!counting && left <= 10 ? 'c-evil' : ''}`} data-testid="clock">{counting ? '准备' : `${left}″`}</div>
-          <div className="fs-12 c-dim">这一轮猜对 <b className="c-gold">{t.words.filter(x => x.r === 'ok').length}</b> 个 · 跳过 {t.skips}/{MAX_SKIPS}</div>
+          <div className="fs-12 c-dim">这一轮猜对 <b className="c-gold">{t.words.filter(x => x.r === 'ok').length}</b> 个 · 跳过 {t.skips} 个</div>
           {myTeam === t.team ? (
             <div className="fs-18 mt-3">看他额头上的手机，描述给他听！<div className="fs-12 c-dim mt-1">不能说出词里的任何一个字，可以比划</div></div>
           ) : (

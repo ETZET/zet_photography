@@ -2,7 +2,7 @@
 //
 // Two teams take turns. The guesser holds their phone on their forehead and sees
 // nothing; teammates describe / act the word out (never saying a character of it).
-// Tilt down = got it, tilt up = skip (max 3 per turn). Anyone on the other team can
+// Tilt down = got it, tilt up = skip (no limit). Anyone on the other team can
 // call 犯规 from their phone: the word is void (no point) and the next one comes up.
 //
 // game: {
@@ -17,7 +17,6 @@ import { THEMES } from './words.js';
 export const MIN_PLAYERS = 4;
 export const MAX_PLAYERS = 12;
 export const COUNTDOWN_MS = 3000; // "举到额头" before the clock starts
-export const MAX_SKIPS = 3;
 export const TEAM_ZH = ['甲队', '乙队'];
 
 export const TIME_OPTS = [[90, '90 秒'], [60, '60 秒'], [120, '120 秒']];
@@ -79,7 +78,28 @@ function shuffle(a, rnd = Math.random) {
   return b;
 }
 
-export function newGame(players, rules, { rnd = Math.random } = {}) {
+/**
+ * Words this room has already put on a forehead, oldest first (room.seen). Call after
+ * every change to room.game so a later game in the same room can avoid them.
+ */
+export const SEEN_CAP = 4000;
+export function noteSeen(r) {
+  const g = r.game;
+  if (!g) return r;
+  const seen = r.seen || [];
+  const have = new Set(seen);
+  const add = [];
+  [...(g.turn?.words || []), ...(g.history[g.history.length - 1]?.words || [])].forEach(({ w }) => {
+    if (!have.has(w)) { have.add(w); add.push(w); }
+  });
+  if (add.length) r.seen = [...seen, ...add].slice(-SEEN_CAP);
+  return r;
+}
+
+/** How many words of a pool this room hasn't seen yet. */
+export const freshCount = (pool, seen = []) => { const s = new Set(seen); return pool.filter(([w]) => !s.has(w)).length; };
+
+export function newGame(players, rules, { rnd = Math.random, seen = [] } = {}) {
   if (players.length < MIN_PLAYERS) throw new Error(`至少 ${MIN_PLAYERS} 个人（每队 2 人）`);
   const pool = poolOf(rules);
   if (pool.length < 30) throw new Error('选的主题词太少了，多选几个主题');
@@ -89,7 +109,13 @@ export function newGame(players, rules, { rnd = Math.random } = {}) {
     teams: Object.fromEntries(seats.map((id, i) => [id, teamOfSeat(i)])),
     rules: { ...rules },
     order: turnOrder(seats.length, rules.rounds || 1),
-    deck: shuffle(pool, rnd),
+    // words this room already played go last (oldest first), only if the fresh ones run out
+    deck: (() => {
+      const at = new Map(seen.map((w, i) => [w, i]));
+      const fresh = pool.filter(([w]) => !at.has(w));
+      const old = pool.filter(([w]) => at.has(w)).sort((a, b) => at.get(a[0]) - at.get(b[0]));
+      return [...shuffle(fresh, rnd), ...old];
+    })(),
     next: 0,
     turnNo: 0,
     step: 'ready',
@@ -127,10 +153,7 @@ export function mark(g, id, r, now = Date.now()) {
   if (now < g.turn.startAt || now > g.turn.endAt + 500) return g;
   const cur = curWord(g);
   if (!cur) return g;
-  if (r === 'skip') {
-    if (g.turn.skips >= MAX_SKIPS) throw new Error('跳过用完了');
-    g.turn.skips += 1;
-  }
+  if (r === 'skip') g.turn.skips += 1;
   cur.r = r;
   cur.at = now;
   draw(g);
