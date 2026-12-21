@@ -66,7 +66,7 @@ export const RECOMMENDED = {
 export const VARIANTS = [
   { key: 'order', zh: '牌的顺序', opts: [['choose', '自己排', '看完两张牌，自己决定哪张先用'], ['random', '随机', '发到手就定了，不能调换']] },
   { key: 'wake', zh: '夜里睁眼的狼', opts: [['top', '只有上面的狼牌', '狼牌压在下面时，第一条命没了才睁眼'], ['all', '所有狼牌', '狼牌在下面也睁眼刀人（隐狼）']] },
-  { key: 'seer', zh: '预言家验到', opts: [['card', '当前那张牌', '对方上面那张牌是好是狼'], ['camp', '阵营', '对方手里还有狼牌就显示狼人'], ['campJgl', '阵营（金刚狼验成好人）', '手里有狼牌就显示狼人，但金刚狼验出来是好人', true]] },
+  { key: 'seer', zh: '预言家验到', opts: [['card', '当前那张牌', '对方上面那张牌是好是狼'], ['camp', '阵营', '对方发到过狼牌就显示狼人（狼牌出局了也算）'], ['campJgl', '阵营（金刚狼验成好人）', '发到过狼牌就显示狼人，但金刚狼永远验出来是好人', true]] },
   { key: 'doubleWolf', zh: '金刚狼（一人两张狼牌）', opts: [['no', '不会发到', '狼牌分散给不同的人'], ['maybe', '随机', '可能发到；拿到的人有金刚狼技能'], ['force', '必有一个', '保证有一人拿两张狼牌'], ['half', '一半机会', '一半的局有一人拿两张狼牌，大家不知道这局有没有', true]] },
   { key: 'jglSkill', zh: '金刚狼技能', opts: [['yes', '一刀两命', '整局一次，一刀砍掉一个人的两条命，守卫和解药挡不住'], ['no', '没有技能', '金刚狼只是拿了两张狼牌的狼，刀人和普通狼一样']] },
   { key: 'selfSave', zh: '女巫自救', opts: [['never', '不能', ''], ['first', '仅首夜', ''], ['always', '可以', '']] },
@@ -161,6 +161,7 @@ export function newGame(players, cfg) {
   const deck = buildDeck(n, cfg);
   if (deck.error) throw new Error(deck.error);
   let cards;
+  let dealt = false;
   const wantDouble = rules.doubleWolf === 'force' || (rules.doubleWolf === 'half' && Math.random() < 0.5);
   // Re-deal until nobody holds two wolf cards (spreads the wolf camp over
   // more players) and at least two players are purely good.
@@ -175,8 +176,10 @@ export function newGame(players, cfg) {
     // 丘比特 is always a good-camp card: never dealt next to a wolf card
     // 丘比特 is always a good-camp card, and a 预言家 never checks for its own wolf: neither is dealt next to a wolf card
     const pairOk = seats.every((_, i) => { const h = [cards[2 * i], cards[2 * i + 1]]; return !h.includes('wolf') || !(h.includes('cupid') || h.includes('seer')); });
-    if (goodPlayers.length >= 2 && dealOk && babyOk && pairOk) break;
+    if (goodPlayers.length >= 2 && dealOk && babyOk && pairOk) { dealt = true; break; }
   }
+  // never start on a deal that breaks the rules (e.g. a 金宝宝 game with no 金宝宝 = wolves win at the first loss)
+  if (!dealt) throw new Error('这副牌发不出合规的手牌（狼牌太多了），少放几张狼牌再开');
   const hands = {};
   const dead = {};
   seats.forEach((id, i) => {
@@ -407,14 +410,16 @@ export function wolfUnpick(g, id) {
 
 export function seerSeesWolf(g, id) {
   const sr = R(g).seer;
-  if (sr === 'camp') return hasLiveWolf(g, id);
-  if (sr === 'campJgl') return hasLiveWolf(g, id) && !isJgl(g, id); // 村规: 金刚狼 checks as 好人
+  // 阵营 = dealt a wolf card, even after that card is gone (same camp the win check uses)
+  if (sr === 'camp') return isWolfCamp(g, id);
+  if (sr === 'campJgl') return isWolfCamp(g, id) && !isJgl(g, id); // 村规: 金刚狼 always checks as 好人, even with a wolf card shown
   return activeCard(g, id) === 'wolf';
 }
 export const seerByCamp = rules => rules?.seer === 'camp' || rules?.seer === 'campJgl';
 
 export function seerAct(g, id, target) {
   must(g.step === 'night' && activeCard(g, id) === 'seer', '现在不能查验');
+  must(!g.acts.seer, '今晚已经查验过了');
   must(target !== id && isAlive(g, target), '选一个还在场的其他人');
   g.acts.seer = target;
   const wolf = seerSeesWolf(g, target);

@@ -370,8 +370,8 @@ function BabyMates({ g, myId }) {
 /** Detailed rules for the cards in my own hand, under this game's house rules. */
 function cardRules(g, card) {
   const r = g.rules || {};
-  const seerLine = r.seer === 'campJgl' ? '验的是阵营：对方手里还有狼牌（没出局的）就显示狼人；但金刚狼验出来是好人。'
-    : r.seer === 'camp' ? '验的是阵营：对方手里还有狼牌（没出局的）就显示狼人。'
+  const seerLine = r.seer === 'campJgl' ? '验的是阵营：对方发到过狼牌就显示狼人，狼牌出局了也算；但金刚狼验出来永远是好人，亮过一张狼牌也一样。'
+    : r.seer === 'camp' ? '验的是阵营：对方发到过狼牌就显示狼人，狼牌出局了也算。'
       : '验的是对方「当前那张牌」：上面那张是狼牌才显示狼人，压在下面的狼牌验不出来。';
   switch (card) {
     case 'wolf': return [
@@ -512,7 +512,7 @@ function ActionPanel({ g, myId, mine, isHost, act, update, busy, target, setTarg
           <p className="fs-12 mb-1 text-center">
             <span className={`px-tag solid ${hasWolf ? 'evil' : 'good'}`}>{hasWolf ? (isJgl(g, myId) ? '金刚狼' : '狼人阵营') : '好人阵营'}</span>{' '}
             {hasWolf
-              ? (isJgl(g, myId) ? jglBlurb(g.rules) + (g.rules?.seer === 'campJgl' ? '本局预言家验你会显示好人。' : '') : g.rules?.wake === 'all' ? '本局狼牌在下面也能睁眼刀人，可以把另一张放上面伪装。' : '狼牌放上面才能晚上刀人；放下面可以先装好人。')
+              ? (isJgl(g, myId) ? jglBlurb(g.rules) + (g.rules?.seer === 'campJgl' ? '本局预言家验你永远显示好人。' : '') : g.rules?.wake === 'all' ? '本局狼牌在下面也能睁眼刀人，可以把另一张放上面伪装。' : '狼牌放上面才能晚上刀人；放下面可以先装好人。')
               : '有技能的牌放上面就能先用技能。'}
           </p>
           <BabyMates g={g} myId={myId} />
@@ -544,7 +544,7 @@ function ActionPanel({ g, myId, mine, isHost, act, update, busy, target, setTarg
       );
       if (task === 'seer') return (
         <NightPanel title="预言家请睁眼" button={<NightBtn tone="gold" disabled={busy || !target} onClick={() => act(x => seerAct(x, myId, target))} data-testid="seer-act">{target ? <>查验 <Who id={target} /></> : '先在圆桌上点人'}</NightBtn>}>
-          {g.rules?.seer === 'campJgl' ? '查验他的阵营（手里还有狼牌就是狼人，但金刚狼会显示好人）。' : g.rules?.seer === 'camp' ? '查验他的阵营（手里还有狼牌就是狼人）。' : '查验他当前那张牌，下面那张看不到。'}
+          {g.rules?.seer === 'campJgl' ? '查验他的阵营（发到过狼牌就是狼人，狼牌出局了也算；但金刚狼永远显示好人）。' : g.rules?.seer === 'camp' ? '查验他的阵营（发到过狼牌就是狼人，狼牌出局了也算）。' : '查验他当前那张牌，下面那张看不到。'}
         </NightPanel>
       );
       if (g.step === 'night' && (task === 'wolf' || (isNightWolf(g, myId) && myId in g.acts.wolves))) {
