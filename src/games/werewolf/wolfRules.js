@@ -67,7 +67,7 @@ export const VARIANTS = [
   { key: 'order', zh: '牌的顺序', opts: [['choose', '自己排', '看完两张牌，自己决定哪张先用'], ['random', '随机', '发到手就定了，不能调换']] },
   { key: 'wake', zh: '夜里睁眼的狼', opts: [['top', '只有上面的狼牌', '狼牌压在下面时，第一条命没了才睁眼'], ['all', '所有狼牌', '狼牌在下面也睁眼刀人（隐狼）']] },
   { key: 'seer', zh: '预言家验到', opts: [['card', '当前那张牌', '对方上面那张牌是好是狼'], ['camp', '阵营', '对方发到过狼牌就显示狼人（狼牌出局了也算）'], ['campJgl', '阵营（金刚狼验成好人）', '发到过狼牌就显示狼人，但金刚狼永远验出来是好人', true]] },
-  { key: 'doubleWolf', zh: '金刚狼（一人两张狼牌）', opts: [['no', '不会发到', '狼牌分散给不同的人'], ['maybe', '随机', '可能发到；拿到的人有金刚狼技能'], ['force', '必有一个', '保证有一人拿两张狼牌'], ['half', '一半机会', '一半的局有一人拿两张狼牌，大家不知道这局有没有', true]] },
+  { key: 'doubleWolf', zh: '金刚狼（一人两张狼牌）', opts: [['no', '不会发到', '狼牌分散给不同的人'], ['maybe', '随机', '像线下洗牌一样，有没有看运气（人越少、狼牌越多越容易出）；拿到的人有金刚狼技能'], ['force', '必有一个', '保证有一人拿两张狼牌'], ['half', '一半机会', '一半的局有一人拿两张狼牌，大家不知道这局有没有', true]] },
   { key: 'jglSkill', zh: '金刚狼技能', opts: [['yes', '一刀两命', '整局一次，一刀砍掉一个人的两条命，守卫和解药挡不住'], ['no', '没有技能', '金刚狼只是拿了两张狼牌的狼，刀人和普通狼一样']] },
   { key: 'selfSave', zh: '女巫自救', opts: [['never', '不能', ''], ['first', '仅首夜', ''], ['always', '可以', '']] },
   { key: 'guardSave', zh: '同守同救', opts: [['dies', '会死', '守卫和女巫救同一人，奶穿'], ['lives', '不死', '']] },
@@ -93,7 +93,7 @@ export const PRESETS = [
   { id: 'jgl', zh: '金刚狼局', desc: '保证有一人拿两张狼牌，整局一次可以一刀砍两条命。', rules: { doubleWolf: 'force' } },
   { id: 'mute', zh: '一死禁票', desc: '夜里失去第一条命的人当天不能投票；出局亮牌。', rules: { mute: 'yes', reveal: 'show' } },
   { id: 'baby', zh: '金宝宝局', desc: '双民玩家是金宝宝，开局互相认识；狼人杀光金宝宝或神就赢，连续三个平安夜好人赢。', rules: { win: 'baby', peace: 'three' } },
-  { id: 'village', zh: '村规金宝宝', min: VILLAGE_MIN, desc: '第一天竞选警长；每局 1–3 个金宝宝，互相不认识，狼人杀光金宝宝就赢；一半的局藏着金刚狼（没人知道有没有），预言家验阵营但金刚狼验成好人；连续三个平安夜好人赢。', rules: { win: 'babyOnly', babyMeet: 'no', doubleWolf: 'half', seer: 'campJgl', peace: 'three', sheriff: 'yes' } },
+  { id: 'village', zh: '村规金宝宝', min: VILLAGE_MIN, desc: '第一天竞选警长；每局 1–3 个金宝宝，互相不认识，狼人杀光金宝宝就赢；金刚狼像线下洗牌一样看运气（没人知道这局有没有），预言家验阵营但金刚狼验成好人；连续三个平安夜好人赢。', rules: { win: 'babyOnly', babyMeet: 'no', doubleWolf: 'maybe', seer: 'campJgl', peace: 'three', sheriff: 'yes' } },
   { id: 'city', zh: '屠城局', desc: '狼人要杀光所有好人才赢，好人更有余地，适合新手多的局。', rules: { win: 'city' } },
 ];
 export const presetRules = id => ({ ...DEFAULT_RULES, ...(PRESETS.find(p => p.id === id)?.rules || {}) });
@@ -154,32 +154,56 @@ const shuffle = arr => {
   return a;
 };
 
+/** Shuffle until the deal follows the rules (金刚狼 setting, 金宝宝 count, >= 2 purely good players,
+ *  no wolf next to 丘比特 / 预言家); null if no legal deal turns up. cards[2i], cards[2i+1] = seat i. */
+function dealCards(n, deckCards, rules) {
+  const wantDouble = rules.doubleWolf === 'force' || (rules.doubleWolf === 'half' && Math.random() < 0.5);
+  for (let tries = 0; tries < 5000; tries++) {
+    const cards = shuffle(deckCards);
+    const wolvesOf = i => (cards[2 * i] === 'wolf') + (cards[2 * i + 1] === 'wolf');
+    let good = 0;
+    let doubles = 0;
+    let babyN = 0;
+    let pairOk = true;
+    for (let i = 0; i < n; i++) {
+      const w = wolvesOf(i);
+      if (w === 0) good++;
+      if (w === 2) doubles++;
+      if (cards[2 * i] === 'villager' && cards[2 * i + 1] === 'villager') babyN++;
+      // 丘比特 is always a good-camp card, and a 预言家 never checks for its own wolf: neither is dealt next to a wolf card
+      if (w && [cards[2 * i], cards[2 * i + 1]].some(c => c === 'cupid' || c === 'seer')) pairOk = false;
+    }
+    const dealOk = rules.doubleWolf === 'maybe' || (wantDouble ? doubles === 1 || deckCards.filter(c => c === 'wolf').length < 2 : doubles === 0);
+    const babyOk = !isBabyWin(rules) || (rules.win === 'babyOnly' ? babyN >= BABY_RANGE[0] && babyN <= BABY_RANGE[1] : babyN > 0);
+    if (good >= 2 && dealOk && babyOk && pairOk) return cards;
+  }
+  return null;
+}
+
+/** How often a real deal of this deck has a 金刚狼 (sampled with the same dealing rules), 0–1. */
+export function jglDealChance(n, cfg, samples = 1500) {
+  const deck = buildDeck(n, cfg);
+  if (deck.error || !jglPossible(cfg.rules)) return null;
+  let hit = 0;
+  let ok = 0;
+  for (let k = 0; k < samples; k++) {
+    const cards = dealCards(n, deck.cards, cfg.rules);
+    if (!cards) continue;
+    ok++;
+    for (let i = 0; i < n; i++) if (cards[2 * i] === 'wolf' && cards[2 * i + 1] === 'wolf') { hit++; break; }
+  }
+  return ok ? hit / ok : null;
+}
+
 export function newGame(players, cfg) {
   const rules = cfg.rules || rulesOf(cfg);
   const seats = players.map(p => p.id); // lobby order = real seating (seat 1 = host)
   const n = seats.length;
   const deck = buildDeck(n, cfg);
   if (deck.error) throw new Error(deck.error);
-  let cards;
-  let dealt = false;
-  const wantDouble = rules.doubleWolf === 'force' || (rules.doubleWolf === 'half' && Math.random() < 0.5);
-  // Re-deal until nobody holds two wolf cards (spreads the wolf camp over
-  // more players) and at least two players are purely good.
-  for (let tries = 0; tries < 5000; tries++) {
-    cards = shuffle(deck.cards);
-    const wolvesOf = i => (cards[2 * i] === 'wolf') + (cards[2 * i + 1] === 'wolf');
-    const goodPlayers = seats.filter((_, i) => wolvesOf(i) === 0);
-    const doubles = seats.filter((_, i) => wolvesOf(i) === 2).length;
-    const dealOk = rules.doubleWolf === 'maybe' || (wantDouble ? doubles === 1 || deck.cards.filter(c => c === 'wolf').length < 2 : doubles === 0);
-    const babyN = seats.filter((_, i) => cards[2 * i] === 'villager' && cards[2 * i + 1] === 'villager').length;
-    const babyOk = !isBabyWin(rules) || (rules.win === 'babyOnly' ? babyN >= BABY_RANGE[0] && babyN <= BABY_RANGE[1] : babyN > 0);
-    // 丘比特 is always a good-camp card: never dealt next to a wolf card
-    // 丘比特 is always a good-camp card, and a 预言家 never checks for its own wolf: neither is dealt next to a wolf card
-    const pairOk = seats.every((_, i) => { const h = [cards[2 * i], cards[2 * i + 1]]; return !h.includes('wolf') || !(h.includes('cupid') || h.includes('seer')); });
-    if (goodPlayers.length >= 2 && dealOk && babyOk && pairOk) { dealt = true; break; }
-  }
+  const cards = dealCards(n, deck.cards, rules);
   // never start on a deal that breaks the rules (e.g. a 金宝宝 game with no 金宝宝 = wolves win at the first loss)
-  if (!dealt) throw new Error('这副牌发不出合规的手牌（狼牌太多了），少放几张狼牌再开');
+  if (!cards) throw new Error('这副牌发不出合规的手牌（狼牌太多了），少放几张狼牌再开');
   const hands = {};
   const dead = {};
   seats.forEach((id, i) => {

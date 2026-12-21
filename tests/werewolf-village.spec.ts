@@ -8,7 +8,7 @@ import { test, expect } from '@playwright/test';
 
 test.use({ actionTimeout: 15_000 });
 
-test('村规金宝宝: 8+ players, 不互认, 只杀金宝宝, 一半金刚狼', async ({ browser }) => {
+test('村规金宝宝: 8+ players, 不互认, 只杀金宝宝, 金刚狼像线下洗牌', async ({ browser }) => {
   test.setTimeout(120_000);
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   await ctx.addInitScript(() => { (window as any).__wwTimeScale = 0.03; });
@@ -40,7 +40,7 @@ test('村规金宝宝: 8+ players, 不互认, 只杀金宝宝, 一半金刚狼',
   const card = host.getByTestId('rule-card');
   await expect(card).toContainText('金刚狼验出来是好人');
   await expect(card).toContainText('开局不互认');
-  await expect(card).toContainText('一半的局有一人拿两张狼牌');
+  await expect(card).toContainText('发牌像线下洗牌一样，可能有人拿到两张狼牌');
 
   // play: whoever is a 金宝宝 is told they don't know the others
   for (let round = 0; round < 6; round++) {
@@ -48,7 +48,7 @@ test('村规金宝宝: 8+ players, 不互认, 只杀金宝宝, 一半金刚狼',
     const c = host.getByTestId('confirm-ok');
     if (await c.isVisible({ timeout: 1000 }).catch(() => false)) await c.click();
     const g = await host.evaluate(() => (window as any).__room.game);
-    expect(g.rules).toMatchObject({ win: 'babyOnly', babyMeet: 'no', doubleWolf: 'half', seer: 'campJgl', peace: 'three' });
+    expect(g.rules).toMatchObject({ win: 'babyOnly', babyMeet: 'no', doubleWolf: 'maybe', seer: 'campJgl', peace: 'three' });
     const babyCount = g.seats.filter((id: string) => g.hands[id].cards.every((x: string) => x === 'villager')).length;
     expect(babyCount).toBeGreaterThanOrEqual(1);
     expect(babyCount).toBeLessThanOrEqual(3);

@@ -150,7 +150,7 @@
 | random|all|force|yes|baby|cupid | 狼3预女守 36% | 狼3预女守 49% | 狼3预女 56% |
 | random|all|force|yes|city | 狼3预女猎守 9% | 狼3预女猎守 25% | 狼3预女猎守 38% | 狼3预女猎守 53% | 狼3预女猎守 62% | 狼4预女猎守 34% |
 | random|all|force|yes|city|cupid | 狼3预女猎守 45% | 狼3预女猎 51% | 狼3预女 61% |
-| choose|top|half|no|babyOnly|sj|nb|p3|sh | 狼3预女猎守 70% | 狼4预女守 51% | 狼4预女猎守 66% |
-| choose|top|half|no|babyOnly|sj|nb|p3 | 狼3预女猎守 66% | 狼4预女猎守 43% | 狼4预女猎守 65% |
-| choose|top|half|no|babyOnly|cupid|sj|nb|p3|sh | 狼3预女猎 58% | 狼4预女 39% | 狼4预女猎守 57% |
-| choose|top|half|no|babyOnly|cupid|sj|nb|p3 | 狼3预女 53% | 狼4预女守 35% | 狼4预女猎 49% |
+| choose|top|maybe|no|babyOnly|sj|nb|p3|sh | 狼3预女猎 71% | 狼4预女守 50% | 狼4预女猎守 69% |
+| choose|top|maybe|no|babyOnly|sj|nb|p3 | 狼3预女猎 67% | 狼4预女守 47% | 狼4预女猎 65% |
+| choose|top|maybe|no|babyOnly|cupid|sj|nb|p3|sh | 狼3预女猎 57% | 狼4预女守 40% | 狼4预女猎 54% |
+| choose|top|maybe|no|babyOnly|cupid|sj|nb|p3 | 狼3预女猎 52% | 狼4预女守 36% | 狼4预女猎 50% |
