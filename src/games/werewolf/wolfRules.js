@@ -67,7 +67,7 @@ export const VARIANTS = [
   { key: 'order', zh: '牌的顺序', opts: [['choose', '自己排', '看完两张牌，自己决定哪张先用'], ['random', '随机', '发到手就定了，不能调换']] },
   { key: 'wake', zh: '夜里睁眼的狼', opts: [['top', '只有上面的狼牌', '狼牌压在下面时，第一条命没了才睁眼'], ['all', '所有狼牌', '狼牌在下面也睁眼刀人（隐狼）']] },
   { key: 'seer', zh: '预言家验到', opts: [['card', '当前那张牌', '对方上面那张牌是好是狼'], ['camp', '阵营', '对方发到过狼牌就显示狼人（狼牌出局了也算）'], ['campJgl', '阵营（金刚狼验成好人）', '发到过狼牌就显示狼人，但金刚狼永远验出来是好人', true]] },
-  { key: 'doubleWolf', zh: '金刚狼（一人两张狼牌）', opts: [['no', '不会发到', '狼牌分散给不同的人'], ['maybe', '随机', '像线下洗牌一样，有没有看运气（人越少、狼牌越多越容易出）；拿到的人有金刚狼技能'], ['force', '必有一个', '保证有一人拿两张狼牌'], ['half', '一半机会', '一半的局有一人拿两张狼牌，大家不知道这局有没有', true]] },
+  { key: 'doubleWolf', zh: '金刚狼（一人两张狼牌）', opts: [['no', '不会发到', '狼牌分散给不同的人'], ['maybe', '随机', '像线下洗牌一样，有没有看运气（人越少、狼牌越多越容易出）；拿到的人有金刚狼技能'], ['force', '必有一个', '保证有一人拿两张狼牌']] },
   { key: 'jglSkill', zh: '金刚狼技能', opts: [['yes', '一刀两命', '整局一次，一刀砍掉一个人的两条命，守卫和解药挡不住'], ['no', '没有技能', '金刚狼只是拿了两张狼牌的狼，刀人和普通狼一样']] },
   { key: 'selfSave', zh: '女巫自救', opts: [['never', '不能', ''], ['first', '仅首夜', ''], ['always', '可以', '']] },
   { key: 'guardSave', zh: '同守同救', opts: [['dies', '会死', '守卫和女巫救同一人，奶穿'], ['lives', '不死', '']] },
@@ -81,7 +81,10 @@ export const VARIANTS = [
   { key: 'peace', zh: '连续平安夜', opts: [['no', '不算', ''], ['three', '三晚好人胜', '连续三个晚上没有人失去命，好人直接获胜']] },
 ];
 export const DEFAULT_RULES = Object.fromEntries(VARIANTS.map(v => [v.key, v.opts[0][0]]));
-export const rulesOf = cfg => ({ ...DEFAULT_RULES, ...(cfg?.rules || {}), ...(cfg?.order ? { order: cfg.order } : {}) });
+// 金刚狼「一半机会」was dropped: rooms saved with it deal like a real shuffle (随机) now
+const LEGACY = { doubleWolf: { half: 'maybe' } };
+const upgrade = rules => Object.fromEntries(Object.entries(rules).map(([k, v]) => [k, LEGACY[k]?.[v] ?? v]));
+export const rulesOf = cfg => upgrade({ ...DEFAULT_RULES, ...(cfg?.rules || {}), ...(cfg?.order ? { order: cfg.order } : {}) });
 export const changedRules = rules => VARIANTS.filter(v => rules[v.key] !== v.opts[0][0])
   .map(v => ({ key: v.key, zh: v.zh, val: v.opts.find(o => o[0] === rules[v.key])?.[1] }));
 
@@ -113,7 +116,7 @@ export const tableKey = rules => TUNED_KEYS.map(k => rules[k]).join('|') + (rule
   + (rules.sheriff === 'yes' ? '|sh' : '');
 export const isBabyWin = rules => rules?.win === 'baby' || rules?.win === 'babyOnly';
 /** 金刚狼 can be dealt (one player with two wolf cards). */
-export const jglPossible = rules => ['maybe', 'force', 'half'].includes(rules?.doubleWolf);
+export const jglPossible = rules => ['maybe', 'force'].includes(rules?.doubleWolf);
 /** Pre-computed recommendation + simulated good win rate, or null. */
 export const balanceFor = (n, rules) => BALANCE_TABLE?.[tableKey(rules)]?.[n]
   // the 警长 is only tuned for the boards that ship with it; elsewhere use the board without it
@@ -135,10 +138,10 @@ export function buildDeck(n, cfg) {
   if (cfg.wolves > n - 1) return { error: '狼牌太多了' };
   if (cfg.rules?.cupid === 'yes' && n < CUPID_MIN) return { error: `丘比特模式至少要 ${CUPID_MIN} 人` };
   if (cfg.rules?.win === 'babyOnly' && n < VILLAGE_MIN) return { error: `只杀金宝宝至少要 ${VILLAGE_MIN} 人` };
-  if (['force', 'half'].includes(cfg.rules?.doubleWolf) && cfg.wolves < 3) return { error: '金刚狼局至少要 3 张狼牌（金刚狼 + 一个狼队友）' };
+  if (cfg.rules?.doubleWolf === 'force' && cfg.wolves < 3) return { error: '金刚狼局至少要 3 张狼牌（金刚狼 + 一个狼队友）' };
   if (cfg.rules?.win === 'babyOnly') {
     // non-村民 cards must cover enough players to leave at most 3 双民 (a 金刚狼 covers one player with two cards)
-    const spread = cfg.wolves - (['force', 'half'].includes(cfg.rules.doubleWolf) ? 1 : 0) + cfg.gods.length + cupid.length;
+    const spread = cfg.wolves - (cfg.rules.doubleWolf === 'force' ? 1 : 0) + cfg.gods.length + cupid.length;
     if (n - spread > BABY_RANGE[1]) return { error: `村民牌太多，金宝宝会超过 ${BABY_RANGE[1]} 个：再加 ${n - spread - BABY_RANGE[1]} 张神牌或狼牌` };
   }
   if (villagers < 1) return { error: '至少要留 1 张村民牌' };
@@ -157,7 +160,7 @@ const shuffle = arr => {
 /** Shuffle until the deal follows the rules (金刚狼 setting, 金宝宝 count, >= 2 purely good players,
  *  no wolf next to 丘比特 / 预言家); null if no legal deal turns up. cards[2i], cards[2i+1] = seat i. */
 function dealCards(n, deckCards, rules) {
-  const wantDouble = rules.doubleWolf === 'force' || (rules.doubleWolf === 'half' && Math.random() < 0.5);
+  const wantDouble = rules.doubleWolf === 'force';
   for (let tries = 0; tries < 5000; tries++) {
     const cards = shuffle(deckCards);
     const wolvesOf = i => (cards[2 * i] === 'wolf') + (cards[2 * i + 1] === 'wolf');

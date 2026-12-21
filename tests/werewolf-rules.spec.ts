@@ -13,7 +13,7 @@ function villageGame(hands: string[][]) {
   const rules = W.presetRules('village');
   const cfg = { ...W.effectiveConfig(8, { rules }), timeScale: 0 };
   let g: any;
-  // keep dealing until there is a 金刚狼 (half the deals), then overwrite the hands
+  // keep dealing until there is a 金刚狼 (a real shuffle: some deals), then overwrite the hands
   for (let i = 0; i < 200 && !g?.seats.some((id: string) => W.isJgl(g, id)); i++) g = W.newGame(players(8), cfg);
   g.seats.forEach((id: string, i: number) => { g.hands[id].cards = hands[i]; });
   g.step = 'night';
@@ -57,9 +57,16 @@ test('预言家一晚只能验一个人', () => {
   expect(g.seerLog.filter((l: any) => l.night === g.night)).toHaveLength(1);
 });
 
-test('发不出合规手牌的牌组不开局（金宝宝局不会没有金宝宝）', () => {
-  const rules = { ...W.DEFAULT_RULES, win: 'baby', doubleWolf: 'half' };
+test('发不出合规手牌的牌组不开局（不会硬发一副违规的牌）', () => {
+  // 金刚狼关掉时 4 张狼牌分给 4 个人，5 人里只剩 1 个纯好人：怎么洗都不合规
+  const rules = { ...W.DEFAULT_RULES, win: 'baby', doubleWolf: 'no' };
   const cfg = { wolves: 4, gods: ['seer', 'witch', 'hunter', 'guard'], auto: false, rules };
   expect(W.buildDeck(5, cfg).error).toBeUndefined();
   expect(() => W.newGame(players(5), cfg)).toThrow('发不出合规的手牌');
+});
+
+test('金刚狼没有「一半机会」了：旧房间的设置当成像线下洗牌一样随机', () => {
+  expect(W.VARIANTS.find(v => v.key === 'doubleWolf')!.opts.map(o => o[0])).toEqual(['no', 'maybe', 'force']);
+  expect(W.rulesOf({ rules: { doubleWolf: 'half' } }).doubleWolf).toBe('maybe');
+  expect(W.effectiveConfig(8, { rules: { ...W.presetRules('village'), doubleWolf: 'half' } }).rules.doubleWolf).toBe('maybe');
 });

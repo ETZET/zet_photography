@@ -234,7 +234,7 @@ function tune(n, rules) {
   const grid = {}; // `${wolves}:${mask}` → good win %
   let best = null;
   // 金刚狼 boards need a second wolf player, or the lone wolf is caught by the first check
-  const minWolves = ['force', 'half'].includes(rules.doubleWolf) ? 3 : 1;
+  const minWolves = rules.doubleWolf === 'force' ? 3 : 1;
   for (let wolves = minWolves; wolves <= Math.ceil(n / 2); wolves++) {
     for (const m of MASKS) {
       const gods = godsOf(m);
