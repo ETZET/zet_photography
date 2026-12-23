@@ -1,0 +1,109 @@
+.botc { max-width: 640px; margin: 0 auto; }
+.botc-link { color: var(--gold); text-decoration: underline; }
+.botc-input { background: var(--panel-lo); color: var(--ink); border: 3px solid var(--line); padding: 8px; min-height: 44px; width: 100%; font-size: 16px; }
+.botc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.botc-chip { min-height: 40px; padding: 6px 10px; font-size: 16px; color: var(--dim); background: var(--panel-lo);
+  border: 3px solid color-mix(in srgb, var(--tc) 40%, var(--line)); }
+.botc-chip.on { color: #fff; background: color-mix(in srgb, var(--tc) 45%, var(--panel-lo)); border-color: var(--tc); }
+
+.botc-circle { position: relative; width: 100%; max-width: 560px; aspect-ratio: 1; margin: 0 auto; }
+.botc-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0.6; }
+.botc-seat { position: absolute; transform: translate(-50%, -50%); width: 64px; display: flex; flex-direction: column; align-items: center; }
+.botc-token { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; text-align: center;
+  font-size: 13px; line-height: 1.1; padding: 4px; background: #ecd9ad; color: #3b2814;
+  box-shadow: 0 0 0 3px var(--tc), 0 0 0 6px var(--line); }
+.botc-name { font-size: 12px; margin-top: 6px; max-width: 72px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-shadow: 2px 2px 0 var(--line); }
+.botc-seat.dead .botc-token { filter: grayscale(1) brightness(0.55); }
+.botc-rems { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; max-width: 80px; }
+.botc-rems span { font-size: 10px; line-height: 1.2; background: var(--gold); color: #2a1a05; padding: 0 3px; }
+
+.botc-step { display: block; width: 100%; text-align: left; padding: 8px; background: var(--panel-lo); border: 3px solid var(--line); }
+.botc-step.done { opacity: 0.45; }
+
+.botc-sheet { position: fixed; inset: 0; z-index: 50; background: rgba(7,5,14,0.7); display: flex; align-items: flex-end; justify-content: center; }
+.botc-sheet-in { width: 100%; max-width: 640px; max-height: 85vh; overflow-y: auto; margin: 0 6px 6px; }
+.botc-reveal { position: fixed; inset: 0; z-index: 60; background: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 24px; }
+
+/* ---- lobby ---- */
+.botc-lobby-seats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.botc-lobby-seat { min-height: 44px; display: flex; align-items: center; gap: 6px; padding: 6px; background: var(--panel-lo); border: 3px solid var(--line); font-size: 14px; overflow: hidden; white-space: nowrap; }
+.botc-lobby-seat.dm { border-color: var(--gold); }
+.botc-lobby-seat.me { border-color: var(--good); }
+.botc-lobby-seat.add { justify-content: center; color: var(--dim); border-style: dashed; }
+.botc-num { min-width: 22px; text-align: center; background: var(--panel-hi); font-size: 12px; }
+.botc-need { display: flex; flex-wrap: wrap; gap: 4px; }
+.botc-need span { font-size: 12px; padding: 2px 6px; border: 2px solid var(--tc); color: var(--tc); opacity: 0.6; }
+.botc-need span.ok { opacity: 1; background: color-mix(in srgb, var(--tc) 25%, transparent); }
+.botc-role-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.botc-role { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; font-size: 13px; color: var(--dim);
+  background: var(--panel-lo); border: 3px solid color-mix(in srgb, var(--tc) 30%, var(--line)); }
+.botc-role svg { opacity: 0.55; }
+.botc-role.on { color: #fff; border-color: var(--tc); background: color-mix(in srgb, var(--tc) 30%, var(--panel-lo)); }
+.botc-role.on svg { opacity: 1; }
+.botc-role.sm { flex-direction: row; font-size: 12px; }
+
+/* ---- board ---- */
+.botc-phase { display: flex; align-items: center; gap: 12px; }
+.botc-phase.day { background: #3b3460; }
+.botc-stats { display: flex; gap: 10px; font-size: 14px; }
+.botc-token { position: relative; overflow: visible; }
+.botc-shroud { position: absolute; right: -6px; bottom: -6px; font-size: 18px; }
+.botc-name b { color: var(--gold); margin-right: 3px; }
+.botc-seat.me .botc-token { box-shadow: 0 0 0 3px var(--gold), 0 0 0 6px var(--line); }
+.botc-seat.voted .botc-token { box-shadow: 0 0 0 4px #56b04c, 0 0 0 7px var(--line); }
+.botc-g { display: inline-block; vertical-align: middle; }
+.botc-seat.nominee .botc-token { animation: botc-pulse 0.8s steps(2) infinite; }
+@keyframes botc-pulse { 50% { box-shadow: 0 0 0 6px var(--evil), 0 0 0 9px var(--line); } }
+.botc-seat.shown .botc-token { outline: 3px dashed var(--gold); outline-offset: 6px; }
+.botc-bluffs { display: flex; gap: 2px; justify-content: center; margin-top: 4px; opacity: 0.8; }
+.botc-tabs { display: flex; gap: 6px; overflow-x: auto; }
+.botc-tabs .px-btn { flex-shrink: 0; }
+.botc-step { display: flex; align-items: center; gap: 6px; background: var(--panel-lo); border: 3px solid var(--line); padding: 4px; }
+.botc-step.done { opacity: 0.4; }
+.botc-step.dead { opacity: 0.55; }
+.botc-step-main { flex: 1; display: flex; align-items: center; gap: 8px; padding: 4px; min-height: 44px; }
+.botc-check { width: 22px; height: 22px; border: 3px solid var(--dim); color: var(--ok); display: grid; place-items: center; flex-shrink: 0; }
+.botc-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.botc-votebar { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+.botc-votebar.pass { box-shadow: inset 0 0 0 3px var(--ok); }
+.botc-mycard { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 120px; }
+.botc-mycard.open { box-shadow: inset 0 0 0 3px var(--tc); }
+.botc-teamhead { font-size: 14px; color: var(--tc); border-bottom: 3px solid var(--tc); margin-bottom: 6px; }
+.botc-roleline { display: flex; gap: 10px; align-items: flex-start; width: 100%; padding: 6px 0; border-bottom: 2px solid var(--panel-lo); }
+.botc-roleline.off { opacity: 0.4; }
+.botc-inplay { font-size: 11px; margin-left: 6px; padding: 0 4px; background: var(--gold); color: #2a1a05; }
+
+/* ---- chat ---- */
+.botc-fab { position: fixed; right: 16px; bottom: 20px; z-index: 40; width: 60px; height: 60px; font-size: 28px; background: var(--gold); border: 4px solid var(--line); box-shadow: 4px 4px 0 var(--line); }
+.botc-badge { position: absolute; top: -8px; right: -8px; min-width: 22px; height: 22px; padding: 0 4px; background: var(--evil); color: #fff; font-size: 12px; border: 2px solid var(--line); display: grid; place-items: center; }
+.botc-chan .botc-badge { position: static; }
+.botc-chat { width: 100%; max-width: 640px; height: 88vh; margin: 0 6px 6px; display: flex; flex-direction: column; padding: 10px; }
+.botc-chat-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 3px solid var(--line); }
+.botc-chat-body { flex: 1; overflow-y: auto; padding: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.botc-chan { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; background: var(--panel-lo); border: 3px solid var(--line); }
+.botc-chan.evil { border-color: var(--evil-lo); }
+.botc-chan.dm { border-color: var(--gold-lo); }
+.botc-chan-ic { font-size: 22px; }
+.botc-msg { display: flex; flex-direction: column; align-items: flex-start; }
+.botc-msg.mine { align-items: flex-end; }
+.botc-bubble { max-width: 85%; padding: 6px 10px; background: var(--panel-hi); border: 3px solid var(--line); font-size: 16px; }
+.botc-msg.mine .botc-bubble { background: #2c4a9a; }
+.botc-bubble.card { width: 85%; background: #3a2c14; border-color: var(--gold-lo); }
+.botc-inforoles { display: flex; gap: 10px; flex-wrap: wrap; }
+.botc-seatchips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.botc-seatchip { padding: 2px 6px; background: var(--panel-lo); font-size: 14px; }
+.botc-seatchip b, .botc-pickseat b { color: var(--gold); margin-right: 4px; }
+.botc-pickgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
+.botc-pickseat { min-height: 44px; padding: 4px; background: var(--panel-lo); border: 3px solid var(--line); font-size: 14px; overflow: hidden; white-space: nowrap; text-align: left; }
+.botc-pickseat.on { border-color: var(--gold); background: #5a4618; }
+.botc-pickseat.dead { opacity: 0.5; }
+.botc-quick { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; }
+.botc-q { flex-shrink: 0; min-height: 40px; padding: 4px 10px; background: var(--panel-hi); border: 3px solid var(--line); font-size: 14px; white-space: nowrap; }
+.botc-q.gold { background: var(--gold); color: #2a1a05; }
+.botc-compose { display: flex; gap: 6px; }
+.botc-picker { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px; background: var(--panel-lo); border: 3px solid var(--gold-lo); }
+.botc-picker.col { flex-direction: column; }
+.botc-picker-scroll { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; max-height: 32vh; overflow-y: auto; }
+.px-btn.gold .botc-g, .botc-q.gold .botc-g, .botc-fab .botc-g { filter: brightness(0.25); }
+.botc-wake { width: 92%; border-color: var(--tc); }
+.botc-pickseat:disabled { opacity: 0.3; }
