@@ -35,7 +35,7 @@ export const CUPID_MIN = 8;
 export const VILLAGE_MIN = 8;
 // 只杀金宝宝: every deal has 1–3 金宝宝 (players holding two 村民 cards).
 export const BABY_RANGE = [1, 3];
-export const CUPID_BLURB = '加入一张丘比特牌（拿到丘比特的人一定是好人阵营）。第一晚丘比特连两个人做情侣（可以连自己），一人出局另一人殉情，情侣放逐投票时不能投对方。人狼恋的情侣和丘比特变成丘比特阵营：活到只剩自己人才赢；情侣殉情后丘比特也不回好人阵营。';
+export const CUPID_BLURB = '加入一张丘比特牌（拿到丘比特的人一定是好人阵营）。第一晚丘比特连两个人做情侣（可以连自己），一人出局另一人殉情，情侣放逐投票时不能投对方。人狼恋的情侣和丘比特变成丘比特阵营：活到只剩自己人才赢；情侣殉情后丘比特也不回好人阵营。人狼恋的情侣还在场时，好人和狼人都不能赢。';
 export const JGL_BLURB = '金刚狼：两张牌都是狼。整局一次，可以一刀砍掉一个人的两条命，守卫和女巫的解药都挡不住。有一张狼牌出局后就不能再用。';
 export const JGL_BLURB_NOSKILL = '金刚狼：两张牌都是狼，两条命都是狼人。本局金刚狼没有一刀两命的技能，刀人和普通狼一样。';
 export const jglBlurb = rules => (rules?.jglSkill === 'no' ? JGL_BLURB_NOSKILL : JGL_BLURB);
@@ -329,6 +329,7 @@ function startNight(g, now = Date.now()) {
   g.votes = {};
   g.pk = null;
   g.dusk = null;
+  g.outToday = [];
   advanceNight(g, now);
 }
 
@@ -553,17 +554,22 @@ export function ackLoss(g, id, { shoot = null } = {}) {
   }
   c.acked[id] = shoot || null;
   if (c.hunter === id) {
+    c.hunter = null; // one shot: a second notice below must not offer the gun again
     g.hunterUsed = true;
     if (shoot) {
       const card = loseLife(g, shoot, 'shot', { day: g.day });
       const show = R(g).reveal === 'show';
       g.log.push({ type: 'shot', day: g.day, from: show ? id : undefined, to: shoot, card: show ? card : undefined, love: loveDeaths(g) });
+      g.outToday = [...(g.outToday || []), shoot, ...(loveDeaths(g) || [])];
       if (checkWin(g)) return;
-      const extra = (g.lostNow || []).map(l => l.id).filter(x => !c.ids.includes(x));
-      c.ids.push(...extra);
+      // whoever the shot hit gets their own notice, even if they already confirmed an earlier loss
+      // (and a 警长 who is out only now still has to hand the badge on)
+      for (const x of new Set((g.lostNow || []).map(l => l.id))) {
+        if (!c.ids.includes(x)) c.ids.push(x);
+        delete c.acked[x];
+      }
       c.lost.push(...(g.lostNow || []));
       g.lostNow = [];
-      g.shotToday = [...(g.shotToday || []), shoot];
     } else if (R(g).reveal === 'show') {
       g.log.push({ type: 'shot', day: g.day, from: id, to: null });
     }
@@ -586,8 +592,9 @@ function enterDay(g, now = Date.now()) {
   g.step = 'day';
   const n = g.seats.length;
   const lost = g.lastNight?.night === g.day ? g.lastNight.lost : [];
-  const lastWords = [...new Set(lost.map(l => l.id))].filter(id => !isAlive(g, id) && g.day === 1);
-  g.shotToday = [];
+  // 遗言: out on the first night, or shot by the hunter this morning (a daytime death, like a vote)
+  const lastWords = [...new Set([...(g.day === 1 ? lost.map(l => l.id) : []), ...(g.outToday || [])])].filter(id => !isAlive(g, id));
+  g.outToday = [];
   if (g.sheriff && isAlive(g, g.sheriff)) {
     // 警长 picks 警左 / 警右, then speaks last (归票)
     g.speak = { order: lastWords, lastWords, at: 0, since: now, dir: null, after: null, pk: false, sheriff: g.sheriff, pick: true };
@@ -626,7 +633,9 @@ export function sheriffOrder(g, id, dir, isHost = false, now = Date.now()) {
 }
 
 /** Current speaker (or the host) passes the turn to the next speaker. */
-export function nextSpeaker(g, id, isHost = false, now = Date.now()) {
+export function nextSpeaker(g, id, isHost = false, now = Date.now(), expect = null) {
+  // the speaker and the host may both tap at once: the second tap must not skip the next person
+  if (expect && speakerNow(g) !== expect) return;
   must(['day', 'dusk', 'elect'].includes(g.step) && (g.speak || g.dusk || g.elect), '现在不是发言时间');
   const sp = g.step === 'dusk' ? g.dusk : g.step === 'elect' ? g.elect : g.speak;
   must(g.step !== 'elect' || sp.phase === 'speak', '现在不是发言时间');
@@ -673,6 +682,7 @@ export function castVote(g, id, target) {
   const tie = top.length > 1;
   const card = out ? loseLife(g, out, 'vote', { day: g.day }) : null;
   g.log.push({ type: 'vote', day: g.day, votes: { ...g.votes }, sheriff: g.sheriff && vs.includes(g.sheriff) ? g.sheriff : undefined, out, tie, pk: !!g.pk || undefined, card: R(g).reveal === 'show' ? card : undefined, love: loveDeaths(g) });
+  g.outToday = loveDeaths(g) || [];
   if (tie && R(g).pk === 'yes' && !g.pk) {
     // PK: the tied players speak again, everyone else votes once more
     g.pk = top;
@@ -813,7 +823,7 @@ export function passBadge(g, id, to) {
 // then the host calls 天黑请闭眼. Nobody's night panel shows up early.
 function enterDusk(g, now = Date.now()) {
   g.step = 'dusk';
-  const gone = [g.voteOut, ...(g.shotToday || [])].filter(id => id && !isAlive(g, id));
+  const gone = [g.voteOut, ...(g.outToday || [])].filter(id => id && !isAlive(g, id));
   g.dusk = { order: [...new Set(gone)], at: 0, since: now };
   g.voteOut = null;
 }

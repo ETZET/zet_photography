@@ -5,6 +5,8 @@
  */
 import { test, expect } from '@playwright/test';
 import * as W from '../src/games/werewolf/wolfRules.js';
+import { narrate } from '../src/games/werewolf/narrate.js';
+import { newsNow } from '../src/games/werewolf/facts.js';
 
 const players = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}` }));
 
@@ -69,4 +71,129 @@ test('金刚狼没有「一半机会」了：旧房间的设置当成像线下�
   expect(W.VARIANTS.find(v => v.key === 'doubleWolf')!.opts.map(o => o[0])).toEqual(['no', 'maybe', 'force']);
   expect(W.rulesOf({ rules: { doubleWolf: 'half' } }).doubleWolf).toBe('maybe');
   expect(W.effectiveConfig(8, { rules: { ...W.presetRules('village'), doubleWolf: 'half' } }).rules.doubleWolf).toBe('maybe');
+});
+
+// ------------------------------------------------ what players are told vs what happened ---
+/** A standard game waiting on night 1; hands in seat order. */
+function game(hands: string[][], rules: Record<string, string> = {}) {
+  const full: any = { ...W.DEFAULT_RULES, ...rules };
+  const cfg = { ...W.effectiveConfig(hands.length, { auto: true, rules: { ...full, cupid: 'no', win: 'side' } }), timeScale: 0 };
+  const g: any = W.newGame(players(hands.length), cfg);
+  g.rules = full;
+  g.seats.forEach((id: string, i: number) => { g.hands[id] = { cards: hands[i], locked: false }; });
+  g.goodGodsAtStart = W.score(g).gods;
+  g.seats.forEach((id: string) => W.lockCards(g, id));
+  return g;
+}
+const TABLE = [
+  ['hunter', 'villager'], // p1
+  ['wolf', 'villager'],   // p2
+  ['witch', 'villager'],  // p3
+  ['villager', 'seer'],   // p4
+  ['villager', 'wolf'],   // p5
+  ['villager', 'villager'],
+];
+const dawn = (g: any) => { g.settleAt = 0; W.settleNight(g); };
+const seat = (id: string) => `${id.slice(1)}号`;
+const spoken = (g: any) => narrate(g, { seat }).map((c: any) => [c.say].flat().join('')).join('\n');
+
+test('确认过一次又被猎人打中：再收到一次提示，猎人不能再开第二枪', () => {
+  const g = game(TABLE);
+  W.wolfAct(g, 'p2', 'p1');
+  W.witchAct(g, 'p3', { poison: 'p4' });
+  dawn(g);
+  W.ackLoss(g, 'p4'); // p4 掉第一条命，看完了
+  W.ackLoss(g, 'p1', { shoot: 'p4' }); // 猎人又打掉 p4 最后一条
+  expect(W.isAlive(g, 'p4')).toBe(false);
+  expect(g.step).toBe('confirm');
+  expect('p4' in g.confirm.acked).toBe(false);
+  expect(g.confirm.hunter).toBe(null);
+  W.ackLoss(g, 'p4');
+  expect(g.step).toBe('day');
+  expect(g.speak.order[0]).toBe('p4'); // 白天被打出局，有遗言
+});
+
+test('确认过的警长又被打出局：先移交警徽才继续', () => {
+  const g = game(TABLE);
+  g.sheriff = 'p4';
+  W.wolfAct(g, 'p2', 'p1');
+  W.witchAct(g, 'p3', { poison: 'p4' });
+  dawn(g);
+  W.ackLoss(g, 'p4');
+  W.ackLoss(g, 'p1', { shoot: 'p4' });
+  expect(() => W.ackLoss(g, 'p4')).toThrow('先决定警徽');
+  W.passBadge(g, 'p4', 'p6');
+  W.ackLoss(g, 'p4');
+  expect(g.sheriff).toBe('p6');
+  expect(g.step).toBe('day');
+});
+
+test('猎人打死自己的情侣：自己殉情也有提示，不会再问一次开枪', () => {
+  const g = game(TABLE);
+  g.lovers = ['p1', 'p4'];
+  W.wolfAct(g, 'p2', 'p1');
+  W.witchAct(g, 'p3', { poison: 'p4' });
+  dawn(g);
+  W.ackLoss(g, 'p1', { shoot: 'p4' });
+  expect(W.isAlive(g, 'p1')).toBe(false);
+  expect('p1' in g.confirm.acked).toBe(false);
+  expect(() => W.ackLoss(g, 'p1', { shoot: 'p6' })).toThrow('你不能开枪');
+  W.ackLoss(g, 'p1');
+  W.ackLoss(g, 'p4');
+  expect(g.speak.order.slice(0, 2).sort()).toEqual(['p1', 'p4']);
+});
+
+test('白天殉情的人也有遗言', () => {
+  const g = game(TABLE);
+  g.lovers = ['p4', 'p6'];
+  W.wolfAct(g, 'p2', 'p4');
+  W.witchAct(g, 'p3', {});
+  dawn(g);
+  W.ackLoss(g, 'p4');
+  W.startVote(g);
+  g.seats.forEach((id: string) => W.castVote(g, id, id === 'p4' || id === 'p6' ? null : 'p4'));
+  expect(g.step).toBe('confirm');
+  g.confirm.ids.forEach((id: string) => W.ackLoss(g, id));
+  expect(g.dusk.order).toEqual(['p4', 'p6']);
+});
+
+test('说完和「下一位」同时点，不会跳过下一个人', () => {
+  const g = game(TABLE);
+  W.wolfAct(g, 'p2', 'p6');
+  W.witchAct(g, 'p3', { save: true });
+  dawn(g);
+  const [a, b] = g.speak.order;
+  W.nextSpeaker(g, a, false, Date.now(), a);
+  W.nextSpeaker(g, 'p1', true, Date.now(), a); // 房主晚了一步
+  expect(W.speakerNow(g)).toBe(b);
+});
+
+test('旁白：掉一条命不说成出局，开枪也会念', () => {
+  const g = game(TABLE);
+  W.wolfAct(g, 'p2', 'p1');
+  W.witchAct(g, 'p3', {});
+  dawn(g);
+  expect(spoken(g)).toContain('1号失去了一条命，还剩一条');
+  W.ackLoss(g, 'p1', { shoot: 'p6' });
+  expect(spoken(g)).toContain('有人开枪，6号失去了一条命，还剩一条');
+  W.ackLoss(g, 'p6');
+  W.startVote(g);
+  g.seats.forEach((id: string) => W.castVote(g, id, id === 'p6' ? null : 'p6'));
+  expect(spoken(g)).toContain('6号失去最后一条命，出局');
+  expect(spoken(g)).not.toContain('投票出局');
+});
+
+test('公告按发生顺序排，投票后不再重放早上的消息', () => {
+  const g = game(TABLE);
+  W.wolfAct(g, 'p2', 'p1');
+  W.witchAct(g, 'p3', {});
+  dawn(g);
+  W.ackLoss(g, 'p1', { shoot: 'p6' });
+  const kinds = () => newsNow(g).map((i: number) => g.log[i].type);
+  expect(kinds()).toEqual(['night', 'shot']);
+  W.ackLoss(g, 'p6');
+  W.startVote(g);
+  expect(kinds()).toEqual([]);
+  g.seats.forEach((id: string) => W.castVote(g, id, null));
+  expect(kinds()).toEqual(['vote']);
 });

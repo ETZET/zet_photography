@@ -78,9 +78,12 @@ export default function Lobby({ room, myId, update, busy, shell }) {
   const start = async () => {
     const mismatch = planMismatch(room);
     if (mismatch && !await confirm(mismatch)) return;
-    if (bal?.level === 'extreme' && !await confirm({
-      title: `这样开局${bal.good > 50 ? '好人' : '狼人'}几乎必胜`,
-      body: <>{cfg.wolves} 张狼牌，共 {2 * n} 张牌，好人胜率{bal.approx ? '不到 10%' : `约 ${bal.good}%`}。{bal.rec ? '这套规则在这个人数下很难配平，可以换一个板子。' : '可以选一个常用板子，牌组是调好的。'}</>,
+    // judge the deck that is really dealt: the people here now, not the planned head count
+    const real = effectiveConfig(n, room.config);
+    const odds = balanceOf(n, real);
+    if (odds?.level === 'extreme' && !await confirm({
+      title: `这样开局${odds.good > 50 ? '好人' : '狼人'}几乎必胜`,
+      body: <>{real.wolves} 张狼牌，共 {2 * n} 张牌，好人胜率{odds.approx ? '不到 10%' : `约 ${odds.good}%`}。{odds.rec ? '这套规则在这个人数下很难配平，可以换一个板子。' : '可以选一个常用板子，牌组是调好的。'}</>,
       ok: '仍然开局', cancel: '回去调整', tone: 'danger',
     })) return;
     doStart();

@@ -38,6 +38,11 @@ html.ww-room .px-content { padding-top: 6px; }
 .ww-panel.parch .ww-note, .ww-panel.parch .c-dim { color: #5a4630; }
 .ww-panel.gold { box-shadow: 0 0 0 4px var(--line), inset 0 0 0 3px var(--gold); }
 .ww-panel.tight { padding: 10px 12px; }
+/* the buttons that commit a choice: always on screen, right above the identity bar, however full the table is */
+.ww-acts { position: sticky; bottom: var(--ww-bar, 116px); z-index: 3; background: #1a1638; }
+.ww-acts [data-testid=outcome] { padding: 6px 4px; }
+.ww-panel.parch .ww-acts { background: #ecd9ad; }
+@media (max-height: 720px) { .ww-why, .ww-dup { display: none; } /* the button says it too */ .ww-page > .px-slide .ww-panel { padding: 8px 12px; gap: 7px; } }
 .ww-panel .px-btn { margin: 4px; }
 .ww-panel .px-btn.block { width: calc(100% - 8px); }
 
@@ -111,11 +116,14 @@ html.ww-room .px-content { padding-top: 6px; }
 
 /* the smallest phones (iPhone SE in Safari, ~548px): the main button must stay above the bar */
 @media (max-height: 600px) {
+  .ww-id { min-height: 46px; padding: 3px 10px; }
+  .ww-id .ww-back { display: none; }
+  .ww-page.crowd .trio [data-testid=outcome] { display: none; }
+  .ww-page.crowd .ww-panel .px-btn.lg { min-height: 44px; font-size: 18px; }
   .ww-page { gap: 6px; padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
   .ww-head { min-height: 42px; }
   .ww-panel { padding: 8px 10px; gap: 6px; }
   .ww-panel .px-btn.lg { min-height: 48px; padding: 6px 10px 11px; }
-  .ww-why { display: none; }
 }
 
 /* full-screen pages and announcements */

@@ -57,7 +57,7 @@ async function snapDawn(host: Page) {
 }
 
 async function dismiss(page: Page) {
-  for (const id of ['close-dawn', 'close-vote', 'close-shot', 'close-seer']) {
+  for (const id of ['close-sheriff', 'close-dawn', 'close-badge', 'close-shot', 'close-vote', 'close-seer']) {
     const b = page.getByTestId(id);
     if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});
   }

@@ -179,6 +179,9 @@ test('警长: a game on the phone', async ({ browser }) => {
   expect(g.step).toBe('day');
   const el = g.log.find((l: any) => l.type === 'sheriff');
   expect(el).toBeTruthy();
+  // the news comes one at a time: who is 警长 first, then last night
+  await expect(host.locator('.ww-modal')).toHaveCount(1);
+  while (await host.getByTestId('dawn-reveal').count() === 0) await host.locator('.ww-modal [data-testid=close-sheriff]').first().click();
   await host.getByTestId('close-dawn').click();
   await host.getByTestId('open-log').click();
   await expect(host.getByTestId('log')).toContainText(el.to ? '当选警长' : /警徽流失|没有警长/);

@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import PixelSprite, { Portrait } from '../pixel/PixelSprite';
 import WolfTable from './WolfTable';
 import { Who, WhoList, useConfirm, Confetti } from '../avalon/ui';
-import { factsOf, FACT_ROWS, campOf, didWin } from './facts';
+import { factsOf, FACT_ROWS, campOf, didWin, livesAtDawn, livesAfter, inDeck, newsNow } from './facts';
 import { Heart, Arrow, Swap, LifeCards, Outcome, Card, CardBack, RoleTag, CampTag, Facts, Panel, Sheet, Modal, Tally } from './parts';
 import { RulesView } from './RulesView';
 import {
@@ -31,6 +31,23 @@ function useNow(active, ms = 1000) {
     return () => clearInterval(t);
   }, [active, ms]);
   return now;
+}
+
+/** The action buttons sit right on top of the bottom bar, whatever its height is now (covered / shown). */
+function useBarHeight() {
+  const ref = useRef(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty('--ww-bar', `${Math.ceil(window.innerHeight - el.getBoundingClientRect().top + 6)}px`);
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    window.addEventListener('resize', set);
+    set();
+    return () => { ro.disconnect(); window.removeEventListener('resize', set); root.style.removeProperty('--ww-bar'); };
+  }, []);
+  return ref;
 }
 
 /** Keep phones awake during a game: a sleeping phone stalls the night. */
@@ -74,8 +91,11 @@ export default function Board({ room, myId, update, busy, shell }) {
   // the host's phone ends each night once it's due (clock-driven, so night length leaks nothing)
   useEffect(() => {
     if (!isHost || g.step !== 'witch' || g.settleAt == null) return undefined;
-    const t = setTimeout(() => act(x => settleNight(x)), Math.max(0, g.settleAt - Date.now()) + 50);
-    return () => clearTimeout(t);
+    const go = () => act(x => settleNight(x));
+    let again;
+    // try again if that write is lost, or the night would never end
+    const t = setTimeout(() => { go(); again = setInterval(go, 6000); }, Math.max(0, g.settleAt - Date.now()) + 50);
+    return () => { clearTimeout(t); clearInterval(again); };
   }, [isHost, g.step, g.settleAt, g.night]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const task = g.step === 'night' ? nightTask(g, myId) : null;
@@ -85,6 +105,12 @@ export default function Board({ room, myId, update, busy, shell }) {
   const lossOpen = seenLoss === lossKey;
   const pickBadge = iConfirm && badgePending(g, myId);
   const pickShot = iConfirm && !pickBadge && lossOpen && g.confirm.hunter === myId;
+
+  // the table is waiting for me: put away whatever page I was reading, so I notice
+  const needsMe = !!task || witching || iConfirm || speakerNow(g) === myId
+    || (g.step === 'vote' && isAlive(g, myId) && voters(g).includes(myId) && !(myId in g.votes))
+    || (g.step === 'elect' && ((g.elect.phase === 'sign' && !(myId in g.elect.sign)) || (g.elect.phase === 'vote' && electVoters(g).includes(myId) && !(myId in g.elect.votes))));
+  useEffect(() => { if (needsMe) setSheet(null); }, [needsMe, g.step]);
 
   // which seats can I tap right now?
   const pickable = id => {
@@ -187,9 +213,7 @@ export default function Board({ room, myId, update, busy, shell }) {
   const revealKey = { g, roomKey };
   const overlays = (
     <>
-      <DawnReveal {...revealKey} />
-      <VoteReveal {...revealKey} />
-      <ShotReveal {...revealKey} />
+      <News {...revealKey} paused={!!sheet || !!shell.menuOpen} />
       <SeerReveal {...revealKey} myId={myId} />
       <LoveReveal {...revealKey} myId={myId} />
       {sheet === 'log' && <Sheet title="记录" onClose={() => setSheet(null)} testId="log-sheet" closeId="close-log"><PublicLog g={g} /></Sheet>}
@@ -223,12 +247,12 @@ export default function Board({ room, myId, update, busy, shell }) {
   }
 
   return (
-    <div className="ww ww-page">
+    <div className={`ww ww-page ${g.seats.length > 8 ? 'crowd' : ''}`}>
       {isNight(g.step) && <div className="px-night" aria-hidden />}
       {header}
       <WolfTable seats={seats} myId={myId} decorate={decorate} onSeat={onSeat} heading={heading} sub={sub} />
       <div data-testid="action-panel" key={`${g.step}-${g.night}-${mode}`} className="px-slide">
-        <ActionPanel {...{ g, myId, isHost, act, busy, target, setTarget, mode, setMode, confirm, task, witching, pair, pickBadge, pickShot, double, setDouble }} />
+        <ActionPanel {...{ g, myId, isHost, act, busy, target, setTarget, mode, setMode, confirm, task, witching, pair, pickBadge, pickShot, double, setDouble, cover }} />
       </div>
       {isHost && isNight(g.step) && <ForceDawn g={g} act={act} busy={busy} confirm={confirm} />}
       <div className="ww-dock"><IdentityBar g={g} myId={myId} shown={shown} setShown={setShown} onOpen={() => setSheet('cards')} /></div>
@@ -240,7 +264,7 @@ export default function Board({ room, myId, update, busy, shell }) {
 /** Host-only, and only once a night has dragged on: someone's phone probably fell asleep. */
 function ForceDawn({ g, act, busy, confirm }) {
   const now = useNow(true, 2000);
-  if (now - g.nightStart < FORCE_AFTER_MS * (g.timeScale ?? 1)) return null;
+  if (now - g.nightStart < FORCE_AFTER_MS * (g.timeScale ?? 1) || g.acts.witchDone) return null; // done: dawn comes by itself
   const go = async () => {
     if (await confirm({ title: '不等了，直接天亮？', body: '还没行动的人，今晚当作没行动。已经选好的照常生效。', ok: '直接天亮', cancel: '再等等' })) act(x => forceNight(x));
   };
@@ -277,8 +301,9 @@ const useCards = (g, id) => ({ cards: g.hands[id].cards, d: g.dead[id] });
 function IdentityBar({ g, myId, shown, setShown, onOpen }) {
   const { cards, d } = useCards(g, myId);
   const camp = campOf(g, myId);
+  const ref = useBarHeight();
   return (
-    <div className="ww-id" data-testid="my-hand" data-shown={shown}>
+    <div ref={ref} className="ww-id" data-testid="my-hand" data-shown={shown}>
       {shown ? (
         <button className="ww-id-main" onClick={onOpen} data-testid="open-cards" aria-label="我的两张牌，点开看详情">
           <span className="ww-row">{cards.map((c, i) => <Card key={i} role={c} w={i === d ? 52 : 44} state={i < d ? 'dead' : i === d ? 'now' : 'wait'} />)}</span>
@@ -289,7 +314,7 @@ function IdentityBar({ g, myId, shown, setShown, onOpen }) {
           </span>
         </button>
       ) : (
-        <span className="ww-id-main"><span className="ww-row"><CardBack w={44} h={52} /><CardBack w={44} h={52} /></span><span>身份已遮住</span></span>
+        <span className="ww-id-main"><span className="ww-row"><CardBack w={44} h={52} /><CardBack w={44} h={52} /></span><span>身份已遮住{g.night === 1 && g.rules?.order === 'random' && <span className="ww-note block">点「显示」看你的两张牌</span>}</span></span>
       )}
       <button className="px-btn sm" onClick={() => setShown(!shown)} aria-pressed={shown} data-testid="toggle-hand">{shown ? '遮住' : '显示'}</button>
     </div>
@@ -309,7 +334,7 @@ function MyCards({ g, myId, onClose, onCover, onHelp }) {
         <div className="ww-xl c-gold">{d >= 2 ? '你已出局' : `现在是${ROLES[cards[d]].zh}`}</div>
         <CampTag camp={campOf(g, myId)} />
       </div>
-      {d < 2 && <Panel><Facts f={factsOf(g.rules, cards, d)} /></Panel>}
+      {d < 2 && <Panel><Facts f={factsOf(g.rules, cards, d, g.night <= 1 && !g.day)} /></Panel>}
       {d === 1 && <div className="text-center c-dim">这是你最后一条命，再掉一条就出局。</div>}
       {checks.length > 0 && (
         <Panel data-testid="seer-history">
@@ -374,7 +399,7 @@ function Arrange({ g, myId, act, busy, onHelp }) {
   const baby = same && isBabyWin(r);
   const note = camp.key === 'wolf'
     ? `${same ? '' : '怎么排都不变。'}场上狼牌全没了，你们就输。`
-    : same ? '白天靠发言和投票找狼。' : '有技能的牌先用，第一晚就能用上。';
+    : same ? '白天靠发言和投票找狼。' : h.cards.includes('cupid') ? '丘比特放前放后，第一晚都会连情侣。' : '有技能的牌先用，第一晚就能用上。';
   return (
     <>
       <div className="px-1">
@@ -389,7 +414,7 @@ function Arrange({ g, myId, act, busy, onHelp }) {
               <div className="flex-1 min-w-0">
                 <div className={`fs-12 ${i ? 'c-dim' : 'c-gold'}`}>{i ? '第二条命 · 第一条没了才生效' : '第一条命 · 开局就生效'}</div>
                 <div className="ww-l">{ROLES[c].zh}</div>
-                <Facts f={factsOf(r, h.cards, i)} />
+                <Facts f={factsOf(r, h.cards, i, true)} />
               </div>
             </div>
             {i === 0 && !same && !h.locked && <div className="flex justify-center"><button className="px-btn" disabled={busy} onClick={() => act(x => swapCards(x, myId))} data-testid="swap"><Swap />交换顺序</button></div>}
@@ -480,7 +505,7 @@ function cardRules(g, card) {
   switch (card) {
     case 'wolf': return [
       r.wake === 'all' ? '本局狼牌排在前面还是后面，晚上都睁眼和队友一起刀人。' : '这张狼牌正在用的时候，晚上和队友一起睁眼刀人；还没生效时不睁眼。',
-      '每晚狼队一起刀一个人，被刀的人掉一条命。你点的人队友能实时看到，所有狼确认后才出刀；意见不一致按多数，平票听座位号最小的狼。',
+      '每晚狼队一起刀一个人，被刀的人掉一条命。你点的人队友能实时看到，所有狼确认后才出刀；意见不一致按多数，一样多时听座位号最小的狼。',
       '守卫守住或女巫用解药可以挡住狼刀。',
     ];
     case 'villager': return ['没有技能。白天靠发言和投票找狼。', ...(isBabyWin(r) ? ['两张都是村民的人是「金宝宝」，狼人怎么赢和金宝宝有关（见后面）。'] : [])];
@@ -494,7 +519,7 @@ function cardRules(g, card) {
       `解药还在时，每晚会告诉你狼刀了谁，你决定救不救；解药用掉以后就看不到刀口了。自救：${({ never: '不能', first: '只有第一晚能', always: '可以' })[r.selfSave] || '不能'}。`,
       ...(jglPossible(r) && r.jglSkill !== 'no' ? ['金刚狼的一刀两命救不了。'] : []),
       '毒药让对方掉一条命；被毒的猎人不能开枪。',
-      `守卫和你救同一个人：${r.guardSave === 'lives' ? '不死' : '会死（奶穿）'}。`,
+      `守卫和你救同一个人：${r.guardSave === 'lives' ? '不掉命' : '还是会掉一条命（奶穿）'}。`,
     ];
     case 'hunter': return [
       '猎人这张牌被狼刀或被投票出局时，可以开枪带走一个人的一条命，也可以不开。',
@@ -504,7 +529,7 @@ function cardRules(g, card) {
     case 'guard': return [
       '每晚守护一个人不被狼刀，可以守自己。',
       '不能连续两晚守同一个人。',
-      `守卫和女巫救同一个人：${r.guardSave === 'lives' ? '不死' : '会死（奶穿）'}。`,
+      `守卫和女巫救同一个人：${r.guardSave === 'lives' ? '不掉命' : '还是会掉一条命（奶穿）'}。`,
       ...(jglPossible(r) && r.jglSkill !== 'no' ? ['挡不住金刚狼的一刀两命。'] : []),
     ];
     case 'cupid': return [
@@ -581,7 +606,7 @@ function Order({ order, at, lastWords = [] }) {
 }
 const Clock = ({ s }) => <span className={`ml-auto ww-l ${s > SPEAK_HINT_S ? 'text-[#a3262f]' : 'text-[#7a4a12]'}`}>{fmt(s)}</span>;
 
-function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setMode, confirm, task, witching, pair, pickBadge, pickShot, double, setDouble }) {
+function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setMode, confirm, task, witching, pair, pickBadge, pickShot, double, setDouble, cover }) {
   const alive = isAlive(g, myId);
   const now = useNow(['day', 'dusk', 'elect'].includes(g.step));
   const seat = id => g.seats.indexOf(id) + 1;
@@ -595,15 +620,15 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
           <div className="c-pink">选两个人做情侣</div>
           <div className="ww-row justify-center flex-wrap">{pair[0] ? <Name id={pair[0]} /> : <span className="c-dim">还没选</span>}<PixelSprite name="heart" scale={4} />{pair[1] ? <Name id={pair[1]} /> : <span className="c-dim">还没选</span>}</div>
           <div className="ww-note text-center">一个出局，另一个跟着殉情。可以选自己。{activeCard(g, myId) !== 'cupid' && '你的丘比特牌在后面，也照样在第一晚发动。'}</div>
-          <Go tone="pink" disabled={busy || pair.length !== 2} onClick={() => act(x => cupidAct(x, myId, pair[0], pair[1]))} data-testid="cupid-act">{pair.length === 2 ? '连成情侣' : `还差 ${2 - pair.length} 个人`}</Go>
+          <div className="ww-acts"><Go tone="pink" disabled={busy || pair.length !== 2} onClick={() => act(x => cupidAct(x, myId, pair[0], pair[1]))} data-testid="cupid-act">{pair.length === 2 ? '连成情侣' : `还差 ${2 - pair.length} 个人`}</Go></div>
         </Panel>
       );
       if (task === 'guard') return (
         <Panel data-testid="night-panel">
           <div className="c-gold">今晚守护谁？</div>
           {target && <div className="ww-row">守 <Name id={target} /></div>}
-          <div className="ww-row"><Heart s={28} c="#7fa0f5" /><span><span className="block">今晚狼刀不会让他掉命</span><span className="ww-note block">毒药挡不住。可以守自己{g.guardLast ? <>，不能连着守 {seat(g.guardLast)} 号</> : null}。</span></span></div>
-          <Go tone="blue" disabled={busy || !target} onClick={() => act(x => guardAct(x, myId, target))} data-testid="guard-act">{target ? <>守护 {nameBtn(target)}</> : NONE}</Go>
+          <div className="ww-row"><Heart s={28} c="#7fa0f5" /><span><span className="block">今晚普通狼刀不会让他掉命</span><span className="ww-note block">毒药{jglPossible(g.rules) && g.rules.jglSkill !== 'no' ? '和一刀两命' : ''}挡不住。{inDeck(g, 'witch') && g.rules?.guardSave !== 'lives' && '女巫也救他的话，他还是会掉命。'}可以守自己{g.guardLast ? <>，不能连着守 {seat(g.guardLast)} 号</> : null}。</span></span></div>
+          <div className="ww-acts"><Go tone="blue" disabled={busy || !target} onClick={() => { setTarget(null); act(x => guardAct(x, myId, target)); }} data-testid="guard-act">{target ? <>守护 {nameBtn(target)}</> : NONE}</Go></div>
         </Panel>
       );
       if (task === 'seer') {
@@ -613,7 +638,7 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
             <div className="c-gold">今晚查验谁？</div>
             {target && <div className="ww-row">验 <Name id={target} /></div>}
             <div>{byCamp ? '看他是哪个阵营' : '看他正在用的那张牌'}<span className="ww-note block">{g.rules?.seer === 'campJgl' ? '拿到过狼牌就显示狼人，但金刚狼永远显示好人。' : byCamp ? '拿到过狼牌就显示狼人，狼牌没了也算。' : '另一张牌看不到。'}</span></div>
-            <Go disabled={busy || !target} onClick={() => act(x => seerAct(x, myId, target))} data-testid="seer-act">{target ? <>查验 {nameBtn(target)}</> : NONE}</Go>
+            <div className="ww-acts"><Go disabled={busy || !target} onClick={() => act(x => seerAct(x, myId, target))} data-testid="seer-act">{target ? <>查验 {nameBtn(target)}</> : NONE}</Go></div>
           </Panel>
         );
       }
@@ -625,23 +650,23 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
         if (mode === 'poison') return (
           <Panel data-testid="night-panel">
             <div className="ww-row"><span className="c-gold">毒药用在谁身上？</span><span className="ww-note ml-auto">整局只有一瓶</span></div>
-            {target && <><div className="ww-row">毒 <Name id={target} /></div><After g={g} id={target} why="被毒的猎人不能开枪" /></>}
-            <div className="ww-pair"><Mute onClick={() => { setMode(null); setTarget(null); }}>返回</Mute><Go tone="red" disabled={busy || !target} onClick={() => act(x => witchAct(x, myId, { poison: target }))} data-testid="witch-poison-go">{target ? <>毒 {nameBtn(target)}</> : '先点一个人'}</Go></div>
+            
+            <div className="ww-acts">{target && (know && kill === target && !g.acts.doubleKill && lives(g, target) === 2 ? <Outcome left={0} text="没人守他的话，会出局" why="他今晚也被狼刀了，两条命都没" /> : <After g={g} id={target} why="被毒的猎人不能开枪" />)}<div className="ww-pair"><Mute onClick={() => { setMode(null); setTarget(null); }}>返回</Mute><Go tone="red" disabled={busy || !target} onClick={() => act(x => witchAct(x, myId, { poison: target }))} data-testid="witch-poison-go">{target ? <>毒 {nameBtn(target)}</> : '先点一个人'}</Go></div></div>
           </Panel>
         );
         return (
           <Panel data-testid="night-panel">
             {know ? <>
               <div className="ww-row flex-wrap">今晚被刀的是 <Name id={kill} /></div>
-              {g.acts.doubleKill ? <After g={g} id={kill} n={2} why="金刚狼用了一刀两命，解药救不了" /> : <After g={g} id={kill} pre="不救就" gone="出局" />}
+              
             </> : <div className="c-gold">{g.potions.save ? '今晚狼人没有刀人' : '解药用过了，看不到今晚刀了谁'}</div>}
-            <button className="px-btn blue lg block" disabled={busy || !canSave} onClick={() => act(x => witchAct(x, myId, { save: true }))} data-testid="witch-save">{!g.potions.save ? '解药已经用过' : canSave ? <>用解药救 {nameBtn(kill)}</> : '今晚不能用解药'}</button>
+            <div className="ww-acts trio">{know && (g.acts.doubleKill ? <After g={g} id={kill} n={2} why="金刚狼用了一刀两命，解药救不了" /> : <After g={g} id={kill} pre="没人救就" gone="出局" />)}<button className="px-btn blue lg block" disabled={busy || !canSave} onClick={() => act(x => witchAct(x, myId, { save: true }))} data-testid="witch-save">{!g.potions.save ? '解药已经用过' : canSave ? <>用解药救 {nameBtn(kill)}</> : '今晚不能用解药'}</button>
             {know && kill === myId && !canSelfSave(g) && <div className="ww-note">{g.rules?.selfSave === 'first' ? '女巫只有第一晚能救自己。' : '女巫不能救自己。'}</div>}
             <div className="ww-half">
               <button className="px-btn red" disabled={busy || !g.potions.poison} onClick={() => setMode('poison')} data-testid="witch-poison">{g.potions.poison ? '用毒药' : '毒药已用'}</button>
               <button className="px-btn dark" disabled={busy} onClick={() => act(x => witchAct(x, myId, {}))} data-testid="witch-skip">今晚不用药</button>
-            </div>
-            <div className="ww-note">解药、毒药整局各一瓶，一晚只能用一瓶。</div>
+            </div></div>
+            <div className="ww-note">解药、毒药整局各一瓶，一晚只能用一瓶。{canSave && inDeck(g, 'guard') && (g.rules?.guardSave !== 'lives' ? '要是守卫也守了他，用解药他反而会掉命。' : '守卫也可能已经守了他。')}</div>
           </Panel>
         );
       }
@@ -650,13 +675,16 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
       const done = mine === 'guard' && g.acts.guard ? <>你今晚守护了 <Name id={g.acts.guard} /></>
         : check ? <><Name id={check.to} /> {seerByCamp(g.rules) ? '是' : '现在是'}{check.wolf ? '狼人' : '好人'}</>
         : mine === 'witch' && g.acts.witchDone && g.step === 'witch' ? '你今晚已经决定好了'
-        : isNightWolf(g, myId) && g.acts.wolves[myId] ? '狼队已经出刀' : null;
+        : isNightWolf(g, myId) && g.acts.wolves[myId] ? '狼队已经出刀'
+        : g.night === 1 && g.lovers && cupidOf(g) === myId ? <>你连了 <WhoList ids={g.lovers} size="lg" /></> : null;
+      // the 女巫 acts last: don't tell her she has nothing to do while the others are still busy
+      const soon = g.step === 'night' && mine === 'witch' && (g.potions.save || g.potions.poison);
       const mate = partnerOf(g, myId);
       return (
-        <Moon title={done ? '等天亮' : '今晚你不用行动'}>
+        <Moon title={soon ? '等一下，最后轮到你' : done ? '等天亮' : '今晚你不用行动'}>
           {done && <div className="ww-row flex-wrap">{done}</div>}
           {mate && <div className="ww-row">你的情侣 <Name id={mate} /></div>}
-          <div className="ww-note">等有行动的人操作完就天亮，会自动进入下一步。</div>
+          <div className="ww-note">{soon ? '其他人行动完，就轮到你决定用不用药。先别放下手机。' : '等有行动的人操作完就天亮，会自动进入下一步。'}</div>
         </Moon>
       );
     }
@@ -666,9 +694,9 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
         <Panel>
           <div className="ww-row"><PixelSprite name="badge" scale={3} /><span className="c-gold">你出局了，警徽给谁？</span></div>
           {target && <div className="ww-row flex-wrap">给 <Name id={target} /><span>他的票之后算 1.5 票</span></div>}
-          <div className="ww-pair">
-            <Mute disabled={busy} onClick={async () => { if (await confirm({ title: '撕掉警徽？', body: '这局就没有警长了。', ok: '撕掉', tone: 'danger' })) act(x => passBadge(x, myId, null)); }} data-testid="badge-tear">撕掉</Mute>
-            <Go disabled={busy || !target} onClick={() => act(x => passBadge(x, myId, target))} data-testid="badge-pass">{target ? <>交给 {nameBtn(target)}</> : '先点一个人'}</Go>
+          <div className="ww-pair ww-acts">
+            <Mute disabled={busy} onClick={async () => { if (await confirm({ title: '撕掉警徽？', body: '这局就没有警长了。', ok: '撕掉', tone: 'danger' })) { setTarget(null); act(x => passBadge(x, myId, null)); } }} data-testid="badge-tear">撕掉</Mute>
+            <Go disabled={busy || !target} onClick={() => { setTarget(null); act(x => passBadge(x, myId, target)); }} data-testid="badge-pass">{target ? <>交给 {nameBtn(target)}</> : '先点一个人'}</Go>
           </div>
           <div className="ww-note">撕掉的话，这局就没有警长了。</div>
         </Panel>
@@ -678,14 +706,14 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
         return (
           <Panel>
             <div className="c-gold">你的猎人牌没了，可以开枪</div>
-            {target && <><div className="ww-row">打 <Name id={target} /></div><After g={g} id={target} /></>}
-            <div className="ww-pair">
-              <Mute disabled={busy} onClick={() => act(x => ackLoss(x, myId))} data-testid="hunter-skip">不开枪</Mute>
+            
+            <div className="ww-acts">{target && <After g={g} id={target} />}<div className="ww-pair">
+              <Mute disabled={busy} onClick={() => { cover(); act(x => ackLoss(x, myId)); }} data-testid="hunter-skip">不开枪</Mute>
               <Go tone="red" disabled={busy || !target} data-testid="hunter-shoot"
-                onClick={async () => { if (await confirm({ title: '开枪？', body: <>打掉 <Who id={target} size="lg" /> 的一条命。</>, ok: '开枪', tone: 'danger' })) act(x => ackLoss(x, myId, { shoot: target })); }}>
+                onClick={async () => { if (await confirm({ title: '开枪？', body: <>打掉 <Who id={target} size="lg" /> 的一条命。</>, ok: '开枪', tone: 'danger' })) { cover(); setTarget(null); act(x => ackLoss(x, myId, { shoot: target })); } }}>
                 {target ? <>打 {nameBtn(target)}</> : '先点一个人'}
               </Go>
-            </div>
+            </div></div>
             <div className="ww-note">{g.rules?.reveal === 'show' ? '本局亮牌，开枪会公布是你。' : '别人只会看到有人开枪，不知道是你。'}{next ? `你接着用${ROLES[next].zh}牌，还是${campOf(g, myId).zh}。` : '你已经出局。'}</div>
           </Panel>
         );
@@ -693,7 +721,7 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
       return <Panel><div className="c-gold">掉命的人正在看自己的牌</div><div>他们看完就继续。你不用操作。</div></Panel>;
     }
 
-    case 'elect': return <ElectPanel {...{ g, myId, isHost, act, busy, target, now }} />;
+    case 'elect': return <ElectPanel {...{ g, myId, isHost, act, busy, target, setTarget, now }} />;
 
     case 'day': {
       const sp = g.speak;
@@ -709,7 +737,7 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
             <div data-testid="sheriff-order">
               {(g.sheriff === myId || isHost) ? <>
                 <div className="ww-l mb-2">{g.sheriff === myId ? '你是警长，从哪边开始？' : '警长没反应时，房主可以代选'}</div>
-                <div className="ww-half">
+                <div className="ww-half ww-acts">
                   {['down', 'up'].map(dir => {
                     const n = g.seats.length; const at = g.seats.indexOf(g.sheriff); const d = dir === 'up' ? 1 : -1;
                     let k = 1; while (k < n && !isAlive(g, g.seats[(((at + d * k) % n) + n) % n])) k++;
@@ -724,13 +752,13 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
           )}
           {spk === myId ? <>
             <div className="ww-row"><span className="ww-l">轮到你{words ? '留遗言' : '发言'}</span><Clock s={secs} /></div>
-            <Go disabled={busy} onClick={() => act(x => nextSpeaker(x, myId))} data-testid="speak-done">我说完了</Go>
+            <div className="ww-acts"><Go disabled={busy} onClick={() => act(x => nextSpeaker(x, myId, false, Date.now(), myId))} data-testid="speak-done">我说完了</Go></div>
           </> : spk ? <div className="ww-row"><Name id={spk} />{words ? '在留遗言' : '正在发言'}<Clock s={secs} /></div>
             : sp && !sp.pick && <div className="ww-l">所有人都说完了</div>}
           {sp && sp.order.length > 0 && <Order order={sp.order} at={sp.at} lastWords={sp.lastWords} />}
           {isHost && (
             <div className="ww-half">
-              <button className="px-btn dark" disabled={busy || !spk} onClick={() => act(x => nextSpeaker(x, myId, true))} data-testid="speak-skip">下一位</button>
+              <button className="px-btn dark" disabled={busy || !spk} onClick={() => act(x => nextSpeaker(x, myId, true, Date.now(), spk))} data-testid="speak-skip">下一位</button>
               <button className={`px-btn ${left ? 'dark' : 'gold'}`} disabled={busy || !!sp?.pick} onClick={() => act(startVote)} data-testid="start-vote">{sp?.pk ? '开始 PK 投票' : '开始投票'}</button>
             </div>
           )}
@@ -763,17 +791,17 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
           <div className="ww-row flex-wrap">你投了 {my ? <Name id={my} /> : '弃票'}</div>
           <div className="ww-row flex-wrap">还差 <WhoList ids={waiting} size="lg" /></div>
           <div className="ww-note">想改票，在圆桌上点另一个人。投完一起公布，现在看不到谁投了谁。</div>
-          {my !== null && <button className="px-btn dark" disabled={busy} onClick={() => act(x => castVote(x, myId, null))} data-testid="vote-skip">改成弃票</button>}
+          {my !== null && <button className="px-btn dark" disabled={busy} onClick={() => { setTarget(null); act(x => castVote(x, myId, null)); }} data-testid="vote-skip">改成弃票</button>}
         </Panel>
       );
       return (
         <Panel parch>
           <div className="ww-row flex-wrap">{g.pk ? <>只能投 <WhoList ids={g.pk} size="lg" /></> : target ? <>投给 <Name id={target} /></> : NONE}</div>
-          {target && <After g={g} id={target} pre="票最高" still="人还在场" gone="就出局" />}
-          <div className="ww-pair">
-            <Mute disabled={busy || (voted && my === null)} onClick={() => act(x => castVote(x, myId, null))} data-testid="vote-skip">弃票</Mute>
+          
+          <div className="ww-acts">{target && <After g={g} id={target} pre="票最高就" still="人还在场" gone="出局" />}<div className="ww-pair">
+            <Mute disabled={busy || (voted && my === null)} onClick={() => { setTarget(null); act(x => castVote(x, myId, null)); }} data-testid="vote-skip">弃票</Mute>
             <Go disabled={busy || !target} onClick={() => act(x => castVote(x, myId, target))} data-testid="vote-go">{target ? <>投 {nameBtn(target)}</> : '先点一个人'}</Go>
-          </div>
+          </div></div>
           {foot}
         </Panel>
       );
@@ -788,14 +816,14 @@ function ActionPanel({ g, myId, isHost, act, busy, target, setTarget, mode, setM
         <Panel parch>
           {spk === myId ? <>
             <div className="ww-row"><span className="ww-l">轮到你留遗言</span><Clock s={secs} /></div>
-            <Go disabled={busy} onClick={() => act(x => nextSpeaker(x, myId))} data-testid="last-words-done">遗言说完了</Go>
+            <div className="ww-acts"><Go disabled={busy} onClick={() => act(x => nextSpeaker(x, myId, false, Date.now(), myId))} data-testid="last-words-done">遗言说完了</Go></div>
             <div>你已经出局。说完后等房主宣布天黑，之后可以看，不能说。</div>
           </> : <>
             {last?.out ? <><div className="ww-row flex-wrap"><Name id={last.out} />被投掉一条命</div><Outcome left={lives(g, last.out)} text={lives(g, last.out) ? `还剩 ${lives(g, last.out)} 条，人还在场` : '出局了'} /></> : <div className="ww-l">{last?.tie ? '平票，没人掉命' : '没人掉命'}</div>}
           </>}
           {d.order.length > 0 && spk !== myId && <div className="ww-row flex-wrap" data-testid="last-words">{spk ? <>请 <Name id={spk} /> 留遗言<Clock s={secs} /></> : '遗言说完了。'}</div>}
           {isHost
-            ? <button className={`px-btn ${spk ? 'dark' : 'gold'} lg block`} disabled={busy} onClick={() => act(x => nightfall(x, myId, true))} data-testid="nightfall">天黑请闭眼</button>
+            ? <div className="ww-acts"><button className={`px-btn ${spk ? 'dark' : 'gold'} lg block`} disabled={busy} onClick={() => act(x => nightfall(x, myId, true))} data-testid="nightfall">天黑请闭眼</button></div>
             : <div className="ww-note">等房主宣布天黑。</div>}
         </Panel>
       );
@@ -818,7 +846,7 @@ function WolfPanel({ g, myId, act, busy, target, double, setDouble }) {
   const kill = (id, opt) => act(x => wolfAct(x, myId, id, opt));
   return (
     <Panel data-testid="night-panel">
-      <div className="ww-row flex-wrap"><span className="c-gold">{my ? '你确认了' : '今晚刀谁？'}</span>{aim && <><Arrow c="#f5c542" /><Name id={aim} /></>}</div>
+      <div className={`ww-row flex-wrap ${!my && target ? 'ww-dup' : ''}`}><span className="c-gold">{my ? '你确认了' : '今晚刀谁？'}</span>{aim && <><Arrow c="#f5c542" /><Name id={aim} /></>}</div>
       {mates.length === 0
         ? <div className="ww-note">今晚只有你行动{g.seats.some(id => id !== myId && isWolfCamp(g, id)) ? '，其他狼牌还没生效或已经没了' : ''}。</div>
         : <div className="flex flex-col gap-1" data-testid="wolf-pack">
@@ -830,19 +858,18 @@ function WolfPanel({ g, myId, act, busy, target, double, setDouble }) {
       {can && !my && (
         <button type="button" className={`ww-opt ${two ? 'on' : ''}`} aria-pressed={two} onClick={() => setDouble(!double)} data-testid="jgl-toggle"><span>{two ? '● ' : '○ '}用一刀两命</span><span className="ww-note">整局一次，守卫和解药都挡不住</span></button>
       )}
-      {aim && <After g={g} id={aim} n={two || g.acts.double === myId || mateDouble === aim ? 2 : 1} pre="刀中后" />}
       {my ? (
-        <div className="ww-row"><span className="flex-1 c-dim">等队友确认后一起出刀</span><button className="px-btn dark" disabled={busy} onClick={() => act(x => wolfUnpick(x, myId))} data-testid="wolf-unpick">改刀</button></div>
+        <div className="ww-acts">{aim && <After g={g} id={aim} n={two || g.acts.double === myId || mateDouble === aim ? 2 : 1} pre="刀中后" />}<div className="ww-row"><span className="flex-1 c-dim">{mates.some(w => !(w in g.acts.wolves)) ? '等队友确认后一起出刀' : '等其他人行动完就出刀，现在还能改'}</span><button className="px-btn dark" disabled={busy} onClick={() => act(x => wolfUnpick(x, myId))} data-testid="wolf-unpick">改刀</button></div></div>
       ) : !target && lead && isAlive(g, lead)
-        ? <><Go tone="red" disabled={busy} onClick={() => kill(lead, { double: two })} data-testid="wolf-follow">跟队友一样，刀 <Name id={lead} /></Go><div className="ww-note">也可以在圆桌上点别人。</div></>
-        : <Go tone="red" disabled={busy || !target} onClick={() => kill(target, { double: two })} data-testid="wolf-kill">{target ? <>{two ? '一刀两命' : '确认刀'} <Name id={target} /></> : NONE}</Go>}
+        ? <><div className="ww-acts">{aim && <After g={g} id={aim} n={two || g.acts.double === myId || mateDouble === aim ? 2 : 1} pre="刀中后" />}<Go tone="red" disabled={busy} onClick={() => kill(lead, { double: two })} data-testid="wolf-follow">跟队友一样，刀 <Name id={lead} /></Go></div><div className="ww-note">也可以在圆桌上点别人。</div></>
+        : <div className="ww-acts">{aim && <After g={g} id={aim} n={two || g.acts.double === myId || mateDouble === aim ? 2 : 1} pre="刀中后" />}<Go tone="red" disabled={busy || !target} onClick={() => kill(target, { double: two })} data-testid="wolf-kill">{target ? <>{two ? '一刀两命' : '确认刀'} <Name id={target} /></> : NONE}</Go></div>}
       {mates.length > 0 && <div className="ww-note">你点的人，队友马上能看到。所有狼都确认后才出刀。</div>}
     </Panel>
   );
 }
 
 /** 警长竞选 (day 1): sign up → speeches (dropping out allowed) → vote → maybe one PK. */
-function ElectPanel({ g, myId, isHost, act, busy, target, now }) {
+function ElectPanel({ g, myId, isHost, act, busy, target, setTarget, now }) {
   const e = g.elect;
   const alive = isAlive(g, myId);
   const spk = speakerNow(g);
@@ -855,7 +882,7 @@ function ElectPanel({ g, myId, isHost, act, busy, target, now }) {
         <div>警长的票算 1.5 票，每天决定从哪边开始发言，自己最后说。竞选的人不能投警长票。</div>
         {alive && <>
           {myId in e.sign && <div>你选了<b>{mine ? '竞选' : '不竞选'}</b>，大家选完前可以改。</div>}
-          <div className="ww-half">
+          <div className="ww-half ww-acts">
             <Mute disabled={busy || mine === false} onClick={() => act(x => electSign(x, myId, false))} data-testid="elect-no">不竞选</Mute>
             <button className="px-btn gold lg" disabled={busy || mine === true} onClick={() => act(x => electSign(x, myId, true))} data-testid="elect-run">竞选</button>
           </div>
@@ -872,12 +899,12 @@ function ElectPanel({ g, myId, isHost, act, busy, target, now }) {
       <Panel parch>
         {spk === myId ? <>
           <div className="ww-row"><span className="ww-l">轮到你竞选发言</span><Clock s={secs} /></div>
-          <Go disabled={busy} onClick={() => act(x => nextSpeaker(x, myId))} data-testid="speak-done">我说完了</Go>
+          <div className="ww-acts"><Go disabled={busy} onClick={() => act(x => nextSpeaker(x, myId, false, Date.now(), myId))} data-testid="speak-done">我说完了</Go></div>
         </> : spk ? <div className="ww-row"><Name id={spk} />正在竞选发言<Clock s={secs} /></div> : <div className="ww-l">竞选发言结束</div>}
         <Order order={e.order} at={e.at} />
         {isHost && (
           <div className="ww-half">
-            <button className="px-btn dark" disabled={busy || !spk} onClick={() => act(x => nextSpeaker(x, myId, true))} data-testid="speak-skip">下一位</button>
+            <button className="px-btn dark" disabled={busy || !spk} onClick={() => act(x => nextSpeaker(x, myId, true, Date.now(), spk))} data-testid="speak-skip">下一位</button>
             <button className={`px-btn ${done ? 'gold' : 'dark'}`} disabled={busy} onClick={() => act(x => electStartVote(x, true))} data-testid="elect-start-vote">开始投票</button>
           </div>
         )}
@@ -894,8 +921,8 @@ function ElectPanel({ g, myId, isHost, act, busy, target, now }) {
     <Panel parch>
       {voted && <div className="ww-row flex-wrap">你投了 {my ? <Name id={my} /> : '弃票'}，可以改</div>}
       <div className="ww-row flex-wrap">{target ? <>选 <Name id={target} /> 当警长</> : <>从 <WhoList ids={running} size="lg" /> 里选</>}</div>
-      <div className="ww-pair">
-        <Mute disabled={busy || (voted && my === null)} onClick={() => act(x => electVote(x, myId, null))} data-testid="elect-vote-skip">弃票</Mute>
+      <div className="ww-pair ww-acts">
+        <Mute disabled={busy || (voted && my === null)} onClick={() => { setTarget(null); act(x => electVote(x, myId, null)); }} data-testid="elect-vote-skip">弃票</Mute>
         <Go disabled={busy || !target || my === target} onClick={() => act(x => electVote(x, myId, target))} data-testid="elect-vote-go">{target ? <>选 {<Who id={target} size="lg" />}</> : '先点一个人'}</Go>
       </div>
       <div className="ww-note">{e.pk ? '还平票，这局没有警长。' : '平票就再说一轮、再投一次。'}</div>
@@ -934,7 +961,7 @@ function EndPanel({ g, myId, isHost, update, busy, confirm, onRecap }) {
             </div>
           ))}
         </div>
-        <div className="ww-note mt-1">场上还剩：狼牌 {s.wolves} · {isBabyWin(g.rules) ? `金宝宝 ${s.babies} 人` : `村民牌 ${s.villagers}`} · 神牌 {s.gods}</div>
+        <div className="ww-note mt-1">场上还剩：狼牌 {s.wolves} · {isBabyWin(g.rules) ? `金宝宝 ${s.babies} 人` : `好人的村民牌 ${s.villagers}`} · 好人的神牌 {s.gods}{!isBabyWin(g.rules) && '。狼人手里的村民牌不算'}</div>
       </div>
       {(g.history || []).length > 0 && <button className="px-btn dark" onClick={onRecap} data-testid="open-recap">看每晚发生了什么</button>}
       <div className="ww-dock">
@@ -982,7 +1009,7 @@ function PublicLog({ g }) {
       {items.map((e, i) => {
         const box = (t, body) => <div key={i} className="flex flex-col gap-2"><div className="ww-rule">{t}</div>{body}</div>;
         if (e.type === 'night') return box(`第 ${e.night} 夜`, e.lost.length ? groupLost(e.lost).map(l => <Loss key={l.id} {...l} />) : <div>平安夜，没人掉命</div>);
-        if (e.type === 'sheriff') return box(`第 ${e.day} 天竞选警长`, <><div className="ww-row flex-wrap">{e.to ? <><Name id={e.to} /> 当选警长{e.reason === 'only' ? '（只有他竞选）' : ''}</> : ({ none: '没人竞选，这局没有警长', novoters: '所有人都竞选，警徽流失', tie: '再次平票，警徽流失', abstain: '全员弃票，警徽流失' })[e.reason] || '警徽流失'}</div>{e.votes && <Tally votes={e.votes} out={e.to} />}</>);
+        if (e.type === 'sheriff') return box(`第 ${e.day} 天竞选警长`, <><div className="ww-row flex-wrap">{e.to ? <><Name id={e.to} /> 当选警长{e.reason === 'only' ? '（只剩他竞选）' : ''}</> : ({ none: '没人竞选，这局没有警长', novoters: '所有人都竞选，警徽流失', tie: '再次平票，警徽流失', abstain: '全员弃票，警徽流失' })[e.reason] || '警徽流失'}</div>{e.votes && <Tally votes={e.votes} out={e.to} />}</>);
         if (e.type === 'sheriffTie') return box(`第 ${e.day} 天竞选警长`, <><div>平票，再说一轮</div><Tally votes={e.votes} /></>);
         if (e.type === 'badge') return box(`第 ${e.day} 天`, <div className="ww-row flex-wrap">警长 <Name id={e.from} /> {e.to ? <>把警徽交给 <Name id={e.to} /></> : '撕掉了警徽'}</div>);
         if (e.type === 'shot') return box(`第 ${e.day} 天开枪`, <>{e.from ? <div className="ww-row flex-wrap">猎人 <Name id={e.from} />{e.to ? '开枪' : '没有开枪'}</div> : <div>有人开枪</div>}{e.to && <Loss id={e.to} cards={e.card ? [e.card] : []} />}{love(e.love)}</>);
@@ -1000,16 +1027,6 @@ function useDismissed(key) {
   const done = () => { try { sessionStorage.setItem(key, '1'); } catch { /* ignore */ } force(n => n + 1); };
   return [isDone, done];
 }
-function useTimedReveal(key, ms) {
-  const [isDone, done] = useDismissed(key);
-  useEffect(() => {
-    if (!key || isDone) return undefined;
-    const t = setTimeout(done, ms);
-    return () => clearTimeout(t);
-  }, [key, isDone]); // eslint-disable-line react-hooks/exhaustive-deps
-  return [!key || isDone, done];
-}
-
 /** One player's loss, big: who, which lives are left, still in or out. */
 function BigLoss({ id, left, text, cards = [] }) {
   return (
@@ -1025,25 +1042,44 @@ function BigLoss({ id, left, text, cards = [] }) {
 const SmallLoss = ({ id, left, text, cards = [] }) => <div className="ww-row flex-wrap justify-center"><Who id={id} size="lg" /><LifeCards n={left} size="md" /><span className={left ? '' : 'c-evil'}>{text}{left ? '' : '，出局'}</span>{cards.map((c, i) => <CardTag key={i} card={c} />)}</div>;
 const InPlay = ({ g }) => <>场上还有 {g.seats.filter(id => isAlive(g, id)).length} 人</>;
 
-function DawnReveal({ g, roomKey }) {
-  const show = (g.step === 'day' && !g.speak?.pk) || g.step === 'confirm';
-  const key = show && g.lastNight && g.lastNight.night === g.day && g.confirm?.then !== 'dusk' ? `ww:dawn:${roomKey}:${g.lastNight.night}` : null;
-  const [hidden, done] = useTimedReveal(key, 7000);
-  const lost = groupLost(g.lastNight?.lost || []);
-  if (hidden) return null;
-  const jgl = g.log.find(e => e.type === 'night' && e.night === g.lastNight.night)?.double;
+/** What everyone should see, one at a time and in the order it happened (never two on top of each other). */
+function News({ g, roomKey, paused }) {
+  const [, force] = useState(0);
+  const keyOf = i => `ww:news:${roomKey}:${i}`;
+  const seen = i => { try { return sessionStorage.getItem(keyOf(i)) === '1'; } catch { return false; } };
+  const i = newsNow(g).find(k => !seen(k)) ?? -1;
+  const e = g.log[i];
+  const done = () => { try { sessionStorage.setItem(keyOf(i), '1'); } catch { /* ignore */ } force(n => n + 1); };
+  const ms = { night: 7000, vote: 9000, sheriffTie: 7000 }[e?.type] || 6000;
+  useEffect(() => {
+    if (i < 0 || paused) return undefined; // hidden behind an open page: wait until I can see it
+    const t = setTimeout(done, ms);
+    return () => clearTimeout(t);
+  }, [roomKey, i, paused]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!e) return null;
+  const View = { night: DawnNews, vote: VoteNews, shot: ShotNews, sheriff: SheriffNews, sheriffTie: SheriffNews, badge: BadgeNews }[e.type];
+  return View ? <View key={i} g={g} e={e} done={done} /> : null;
+}
+
+function DawnNews({ g, e, done }) {
+  const lost = groupLost(e.lost);
   const show3 = g.rules?.peace === 'three';
   const one = lost.length === 1 ? lost[0] : null;
-  // lives as they stood at dawn (a hunter may shoot while this is up)
-  const N = g.lastNight.night;
-  const left = l => 2 - g.graveyard.filter(x => x.id === l.id && (x.night ? x.night <= N : x.day < N)).length;
+  const mute = g.rules?.mute === 'yes';
+  const left = l => livesAtDawn(g, l.id, e.night); // a hunter may shoot while this is up
+  const gone = lost.filter(l => !left(l));
+  const over = g.step === 'end';
   return (
     <Modal onClose={done} testId="dawn-reveal" foot={<InPlay g={g} />}>
-      <div className="ww-mid"><PixelSprite name="sun" scale={5} className="px-rise" /><div className="c-dim">第 {g.lastNight.night} 夜过去了</div></div>
+      <div className="ww-mid"><PixelSprite name="sun" scale={5} className="px-rise" /><div className="c-dim">第 {e.night} 夜过去了</div></div>
       {one ? <>
-        <BigLoss id={one.id} left={left(one)} cards={one.cards} text={one.n > 1 ? (jgl ? '一刀两命，两条命都没了' : '一晚掉了两条命') : left(one) ? '掉了 1 条命，还剩 1 条' : '最后一条命也没了'} />
-        <div className="text-center c-dim">{left(one) ? <>他照常发言{g.rules?.mute === 'yes' ? '，今天不能投票' : '和投票'}。{g.rules?.reveal !== 'show' && <><br />掉的是哪张牌，只有他自己知道。</>}</> : `他不能再投票。${g.day === 1 ? '第一晚出局，可以留遗言。' : '也不再发言。'}`}</div>
-      </> : lost.length ? <><div className="ww-l c-gold text-center">昨晚 {lost.length} 个人掉命</div>{lost.map(l => <SmallLoss key={l.id} id={l.id} left={left(l)} cards={l.cards} text={l.n > 1 ? '掉两条命' : '掉一条命'} />)}{jgl && <div className="text-center c-evil">金刚狼用了一刀两命</div>}</> : <>
+        <BigLoss id={one.id} left={left(one)} cards={one.cards} text={one.n > 1 ? (e.double ? '一刀两命，两条命都没了' : '一晚掉了两条命') : left(one) ? '掉了 1 条命，还剩 1 条' : '最后一条命也没了'} />
+        {!over && <div className="text-center c-dim">{left(one) ? <>他照常发言{mute ? '，今天不能投票' : '和投票'}。{g.rules?.reveal !== 'show' && <><br />掉的是哪张牌，只有他自己知道。</>}</> : `他不能再投票。${e.night === 1 ? '第一晚出局，可以留遗言。' : '也不再发言。'}`}</div>}
+      </> : lost.length ? <>
+        <div className="ww-l c-gold text-center">昨晚 {lost.length} 个人掉命</div>{lost.map(l => <SmallLoss key={l.id} id={l.id} left={left(l)} cards={l.cards} text={l.n > 1 ? '掉两条命' : '掉一条命'} />)}
+        {e.double && <div className="text-center c-evil">金刚狼用了一刀两命</div>}
+        {!over && ((mute && gone.length < lost.length) || gone.length > 0) && <div className="text-center c-dim">{mute && gone.length < lost.length && '还在场的，今天不能投票。'}{gone.length > 0 && (e.night === 1 ? '出局的可以留遗言。' : '出局的不再发言和投票。')}</div>}
+      </> : <>
         <div className="ww-xl c-good text-center">平安夜</div>
         <div className="text-center">昨晚没有人掉命。</div>
         {show3 && <><div className="flex justify-center gap-3">{[0, 1, 2].map(i => <span key={i} className={`ww-q ${i < g.peaceStreak ? 'good' : ''}`} style={{ width: 60, height: 60, opacity: i < g.peaceStreak ? 1 : 0.45 }}><PixelSprite name="moon" scale={3} /></span>)}</div><div className="text-center c-dim">连续 3 个平安夜，好人直接赢。现在是第 {g.peaceStreak} 个。</div></>}
@@ -1053,14 +1089,8 @@ function DawnReveal({ g, roomKey }) {
   );
 }
 
-function VoteReveal({ g, roomKey }) {
-  const votes = g.log.filter(e => e.type === 'vote');
-  const e = votes[votes.length - 1];
-  const fresh = e && e.day === g.day && g.step !== 'vote' && !isNight(g.step); // also when that vote ended the game
-  const key = fresh ? `ww:vote:${roomKey}:${e.day}:${votes.length}` : null;
-  const [hidden, done] = useTimedReveal(key, 9000);
-  if (hidden) return null;
-  const left = e.out ? lives(g, e.out) : 0;
+function VoteNews({ g, e, done }) {
+  const left = e.out ? livesAfter(g, e.out, 'vote', e.day) : 0;
   return (
     <Modal onClose={done} testId="vote-reveal" foot={e.out ? <InPlay g={g} /> : null}>
       <div className="text-center c-dim">第 {e.day} 天{e.pk ? ' PK' : ''}投票</div>
@@ -1068,27 +1098,48 @@ function VoteReveal({ g, roomKey }) {
       <div style={{ height: 3, background: '#3b356d' }} />
       {e.out ? <>
         <div className="ww-mid"><span className="ww-row"><Who id={e.out} size="lg" /><LifeCards n={left} size="md" /></span><div className={`ww-l ${left > 0 ? 'text-[#ffcf8f]' : 'c-evil'}`}>{left > 0 ? '掉一条命，人还在场' : '出局'}</div>{e.card && <div className="ww-row">亮出的牌 <CardTag card={e.card} /></div>}</div>
-        {(e.love || []).map(id => <div key={id} className="ww-row justify-center c-pink"><PixelSprite name="heart" scale={3} /><Who id={id} size="lg" />殉情出局</div>)}
+        <LoveOut ids={e.love} />
       </> : <div className="ww-l c-gold text-center">{e.tie ? (g.step === 'day' && g.speak?.pk ? '平票，再说一轮再投' : '平票，没人掉命') : '没人掉命'}</div>}
       <button className="px-btn gold lg block" onClick={done} data-testid="close-vote">继续</button>
     </Modal>
   );
 }
+const LoveOut = ({ ids }) => (ids || []).map(id => <div key={id} className="ww-row justify-center c-pink"><PixelSprite name="heart" scale={3} /><Who id={id} size="lg" />殉情出局</div>);
 
-function ShotReveal({ g, roomKey }) {
-  const i = g.log.map(e => e.type === 'shot' && !!e.to).lastIndexOf(true);
-  const e = g.log[i];
-  const fresh = e && e.day === g.day && ['confirm', 'day', 'dusk'].includes(g.step);
-  const [hidden, done] = useTimedReveal(fresh ? `ww:shot:${roomKey}:${i}` : null, 6000);
-  if (hidden) return null;
-  const left = lives(g, e.to);
+function ShotNews({ g, e, done }) {
+  const left = livesAfter(g, e.to, 'shot', e.day);
   return (
     <Modal onClose={done} testId="shot-reveal">
       <div className="ww-xl c-evil text-center">{e.from ? '猎人开枪' : '有人开枪'}</div>
       <BigLoss id={e.to} left={left} cards={e.card ? [e.card] : []} text={left ? '掉了 1 条命，还剩 1 条' : '最后一条命也没了'} />
-      {(e.love || []).map(id => <div key={id} className="ww-row justify-center c-pink"><PixelSprite name="heart" scale={3} /><Who id={id} size="lg" />殉情出局</div>)}
+      <LoveOut ids={e.love} />
       <div className="ww-row justify-center c-dim">{e.from ? <>开枪的是 <Who id={e.from} size="lg" /></> : '不公布是谁开的枪。'}</div>
       <button className="px-btn gold lg block" onClick={done} data-testid="close-shot">继续</button>
+    </Modal>
+  );
+}
+
+const NO_SHERIFF = { none: '没人竞选', novoters: '所有人都竞选，没人能投票', tie: '再次平票', abstain: '全员弃票' };
+function SheriffNews({ e, done }) {
+  return (
+    <Modal onClose={done} testId="sheriff-reveal">
+      <div className="ww-mid"><PixelSprite name="badge" scale={5} /><div className="c-dim">竞选警长{e.pk ? ' PK' : ''}</div></div>
+      {e.votes && <Tally votes={e.votes} out={e.to} />}
+      {e.type === 'sheriffTie' ? <div className="ww-l c-gold text-center">平票，再说一轮再投</div>
+        : e.to ? <div className="ww-mid"><Who id={e.to} size="lg" /><div className="ww-l c-gold">当选警长</div><div className="c-dim">{e.reason === 'only' ? '只剩他竞选，直接当选。' : ''}他的票算 1.5 票。</div></div>
+          : <div className="ww-mid"><div className="ww-l c-gold">这局没有警长</div><div className="c-dim">{NO_SHERIFF[e.reason]}</div></div>}
+      <button className="px-btn gold lg block" onClick={done} data-testid="close-sheriff">继续</button>
+    </Modal>
+  );
+}
+
+function BadgeNews({ e, done }) {
+  return (
+    <Modal onClose={done} testId="badge-reveal">
+      <div className="ww-mid"><PixelSprite name="badge" scale={5} />
+        <div className="ww-row flex-wrap justify-center">警长 <Who id={e.from} size="lg" /> 出局</div>
+        {e.to ? <><div className="ww-l c-gold">警徽交给</div><Who id={e.to} size="lg" /><div className="c-dim">他的票之后算 1.5 票。</div></> : <div className="ww-l c-gold">警徽撕掉了，这局不再有警长</div>}</div>
+      <button className="px-btn gold lg block" onClick={done} data-testid="close-badge">继续</button>
     </Modal>
   );
 }

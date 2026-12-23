@@ -33,12 +33,11 @@ async function shot(page: Page, title: string, note = '', { full = true, view = 
 type Spec = { hands: string[][]; rules?: Record<string, string>; lock?: boolean; then?: string };
 const stage = (host: Page, spec: Spec) => host.evaluate(async s => { const m = await import('/tests/wwStage.js'); await m.stage(s); }, spec);
 
+/** Close every announcement (they come one after another). */
 async function dismissAll(pages: Page[]) {
   for (const p of pages) {
-    for (const id of ['close-dawn', 'close-vote', 'close-shot', 'close-seer']) {
-      const b = p.getByTestId(id);
-      if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});
-    }
+    const b = p.locator('.ww-modal [data-testid^=close-]').first();
+    for (let k = 0; k < 6 && await b.isVisible().catch(() => false); k++) await b.click({ timeout: 3000 }).catch(() => {});
   }
 }
 const tap = (p: Page, name: string) => p.getByTestId(`seat-${name}`).click();

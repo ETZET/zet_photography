@@ -124,7 +124,7 @@ function RoomInner({ spec, onExit }) {
     document.documentElement.classList.add('ww-room'); // hides the site header while in the room
     return () => document.documentElement.classList.remove('ww-room');
   }, [ownHeader]);
-  const shell = { openMenu: () => setMenu(true) };
+  const shell = { openMenu: () => setMenu(true), menuOpen: menu };
   const missingMsg = wrongGame
     ? `房间 ${code} 是「${GAME_TITLES[kindOf(rawRoom)] || '其他游戏'}」的房间`
     : !!code && loaded && !room ? `房间 ${code} 不存在或已过期` : '';

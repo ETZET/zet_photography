@@ -22,7 +22,9 @@ export function seatSpots(n, height, seatH) {
   const bottom = n % 2 === 0;
   const k = bottom ? (n - 2) / 2 : (n - 1) / 2;
   const gap = Math.max(seatH + 3, (height - seatH) / k);
-  const ys = Array.from({ length: k }, (_, i) => Math.max(-ry, Math.min(ry, (i - (k - 1) / 2) * gap + (bottom ? 0 : seatH * 0.12))));
+  // an odd table has no bottom seat: the sides sit a little lower, if there is room
+  const drop = bottom ? 0 : Math.max(0, Math.min(seatH * 0.12, ry - ((k - 1) / 2) * gap));
+  const ys = Array.from({ length: k }, (_, i) => Math.max(-ry, Math.min(ry, (i - (k - 1) / 2) * gap + drop)));
   const side = ys.map((y, i) => [k > 2 && (i === 0 || i === k - 1) ? 0.87 : 1, y]);
   return [[0, -ry], ...side, ...(bottom ? [[0, ry]] : []), ...[...side].reverse().map(([x, y]) => [-x, y])];
 }
@@ -33,10 +35,11 @@ const SIZES = { l: { h: 90, token: 2.25 }, m: { h: 80, token: 2 }, s: { h: 70, t
 export default function WolfTable({ seats, capacity = 0, myId, decorate, onSeat, heading, sub }) {
   const vh = useVh();
   const total = Math.max(seats.length, capacity);
-  const size = vh < 600 ? 's' : vh < 720 || total > 7 ? 'm' : 'l';
+  const size = vh < 600 || (vh < 720 && total > 8) ? 's' : vh < 720 || total > 7 ? 'm' : 'l';
   const S = SIZES[size];
   const rows = Math.floor((total - 1) / 2);
-  const height = Math.max(Math.min(290, Math.max(196, Math.round(vh * 0.345))), rows * (S.h + 3));
+  // the plaque in the middle must clear the top and bottom seats
+  const height = Math.max(2 * S.h + (size === 's' ? 56 : 74), Math.min(290, Math.max(196, Math.round(vh * 0.345))), rows * (S.h + 3));
   const spots = seatSpots(total, height, S.h);
   return (
     <div className={`ww-table ${size}`} style={{ height }}>
