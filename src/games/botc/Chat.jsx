@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useReducer, useRef, useState } from 'reac
 import G from './glyphs';
 import { ROLE, ROLES } from './roles';
 import { RoleIcon } from './icons';
-import { DM, askSeats, canSee, inPlayOf, isEvilSeat, mark, noOf, pmKey, seatOf, send, show, tagOf, unmarkAll } from './botcRules';
+import { DM, askSeats, canSee, inPlayOf, isEvil, isEvilSeat, mark, noOf, pmKey, seatOf, send, show, tagOf, unmarkAll } from './botcRules';
 import { Bar, RoleCell, isBadTeam, toneOf } from './parts';
 import { InfoLines, answerText } from './Refs';
 
@@ -31,10 +31,12 @@ export function useChannels(room, myId) {
     const list = [];
     if (isDm) {
       list.push({ ch: 'evil', evil: true });
+      if (g.fakeEvil) list.push({ ch: `fake:${g.fakeEvil.id}`, fake: true });
       g.seats.forEach(s => list.push({ ch: `dm:${s.id}`, seat: s }));
     } else if (me) {
       list.push({ ch: `dm:${myId}`, dm: true });
       if (isEvilSeat(me) && g.evilOpen) list.push({ ch: 'evil', evil: true });
+      if (g.fakeEvil?.id === myId) list.push({ ch: `fake:${myId}`, evil: true }); // 和真的密聊长得一样
       g.seats.forEach(s => s.id !== myId && list.push({ ch: pmKey(myId, s.id), seat: s }));
     }
     const mine = isDm ? DM : myId;
@@ -50,7 +52,7 @@ export function useChannels(room, myId) {
 
 function preview(g, m, isDm, myId) {
   if (!m) return '还没聊过';
-  const who = m.from === (isDm ? DM : myId) ? '你：' : m.ch === 'evil' && m.from !== DM ? `${tagOf(g, m.from)}：` : '';
+  const who = m.from === (isDm ? DM : myId) ? '你：' : m.as ? `${tagOf(g, m.as)}：` : m.ch === 'evil' && m.from !== DM ? `${tagOf(g, m.from)}：` : '';
   if (m.kind === 'answer') return `${who}${m.skip ? '' : '选了 '}${answerText(g, m)}`;
   if (m.kind === 'wake' || m.kind === 'pick') return m.answered ? `${who}已回答` : m.expired ? `${who}没有回答` : `${who}等他选…`;
   if (m.kind === 'info') return `${who}给看了信息`;
@@ -61,12 +63,12 @@ export function ChatList({ room, myId, chans, open }) {
   const g = room.game, isDm = room.hostId === myId;
   const byTime = (a, b) => (b.last?.at || 0) - (a.last?.at || 0);
   const row = c => (
-    <button key={c.ch} className="row tight" data-testid={`chan-${c.evil ? 'evil' : c.dm ? 'dm' : noOf(g, c.seat.id)}`} style={isDm && c.unread ? { boxShadow: 'inset 0 0 0 3px #f5c542' } : undefined} onClick={() => open(c.ch)}>
-      {c.seat && isDm ? <span className={`tok ${isEvilSeat(c.seat) ? 'bad' : ''}`} style={{ width: 44, height: 44, margin: '0 4px' }}><RoleIcon id={c.seat.role} scale={1.5} /></span>
+    <button key={c.ch} className="row tight" data-testid={`chan-${c.fake ? 'fake' : c.evil ? 'evil' : c.dm ? 'dm' : noOf(g, c.seat.id)}`} style={isDm && c.unread ? { boxShadow: 'inset 0 0 0 3px #f5c542' } : undefined} onClick={() => open(c.ch)}>
+      {c.seat && isDm ? <span className={`tok ${isEvil(c.seat) ? 'bad' : ''}`} style={{ width: 44, height: 44, margin: '0 4px' }}><RoleIcon id={c.seat.role} scale={1.5} /></span>
         : c.seat ? <span className={`tok pub ${c.seat.dead ? 'dead' : ''}`} style={{ width: 44, height: 44, margin: '0 4px' }}>{noOf(g, c.seat.id)}</span>
           : <span className="x44" style={{ margin: '0 4px' }}><G n={c.dm ? 'book' : isDm ? 'evil' : 'chat'} s={4} /></span>}
       <span className="grow">
-        {c.dm ? '说书人' : c.evil ? (isDm ? <><span className="evil">恶魔阵营</span>{!g.evilOpen && <span className="dim"> 还没开启</span>}</> : '密聊') : isDm ? <>{tagOf(g, c.seat.id)} <span className={toneOf(c.seat.role)}>{ROLE[c.seat.role].name}</span></> : c.seat.name}
+        {c.dm ? '说书人' : c.fake ? <><span className="gold">疯子的假密聊</span> 你来扮爪牙</> : c.evil ? (isDm ? <><span className="evil">恶魔阵营</span>{!g.evilOpen && <span className="dim"> 还没开启</span>}</> : '密聊') : isDm ? <>{tagOf(g, c.seat.id)} <span className={toneOf(c.seat.role)}>{ROLE[c.seat.role].name}</span></> : c.seat.name}
         <span className={`ell ${c.unread ? '' : 'dim'}`}>{preview(g, c.last, isDm, myId)}</span>
       </span>
       {c.unread > 0 && <span className="badge">{c.unread}</span>}
@@ -96,6 +98,8 @@ export function Thread({ room, myId, update, ch, back }) {
   const msgs = g.chats.filter(m => m.ch === ch);
   const [text, setText] = useState('');
   const [mode, setMode] = useState(null); // 'pick' | 'show'
+  const [as, setAs] = useState(null); // 假密聊里，说书人扮哪个爪牙
+  const fake = ch.startsWith('fake:'), secret = ch === 'evil' || fake;
   const end = useRef(null);
   useEffect(() => {
     try { localStorage.setItem(readKey(room.code, myId, ch), String(Date.now())); } catch { /* ignore */ }
@@ -103,17 +107,17 @@ export function Thread({ room, myId, update, ch, back }) {
     end.current?.scrollIntoView({ block: 'end' });
   }, [msgs.length, room.code, myId, ch]);
   if (!canSee(room, myId, ch)) return null;
-  const post = t => update(r => send(r, myId, { ch, text: t }));
+  const post = t => update(r => send(r, myId, { ch, text: t, ...(isDm && fake && as ? { as } : {}) }));
   const seat = ch.startsWith('dm:') ? (isDm ? seatOf(g, ch.slice(3)) : null) : ch.startsWith('pm:') ? seatOf(g, ch.slice(3).split('|').find(x => x !== myId)) : null;
-  const quick = ch === 'evil' ? QUICK.evil : isDm ? QUICK.dm : ch.startsWith('dm:') ? QUICK.toDm : QUICK.pm;
-  const team = g.seats.filter(s => isEvilSeat(s));
-  const title = seat ? (isDm ? <>{tagOf(g, seat.id)} <span className={toneOf(seat.role)}>{ROLE[seat.role].name}</span></> : tagOf(g, seat.id)) : ch === 'evil' ? (isDm ? '恶魔阵营' : '密聊') : '说书人';
+  const quick = secret ? QUICK.evil : isDm ? QUICK.dm : ch.startsWith('dm:') ? QUICK.toDm : QUICK.pm;
+  const team = fake ? [g.fakeEvil.id, ...g.fakeEvil.mates].map(id => seatOf(g, id)) : g.seats.filter(s => isEvilSeat(s));
+  const title = seat ? (isDm ? <>{tagOf(g, seat.id)} <span className={toneOf(seat.role)}>{ROLE[seat.role].name}</span></> : tagOf(g, seat.id)) : secret ? (isDm ? (fake ? '疯子的假密聊' : '恶魔阵营') : '密聊') : '说书人';
   if (mode === 'show') return <ShowPicker g={g} seatId={seat.id} update={update} close={() => setMode(null)} />;
   let last = '';
   return (
     <>
       <Bar back={back} title={title} />
-      {ch === 'evil' && <div className="dim" style={{ padding: '6px 14px', background: '#150f29' }}>{[...team.map(s => (s.id === myId ? '你' : tagOf(g, s.id))), isDm ? null : '说书人'].filter(Boolean).join('、')}</div>}
+      {secret && <div className="dim" style={{ padding: '6px 14px', background: '#150f29' }}>{[...team.map(s => (s.id === myId ? '你' : tagOf(g, s.id))), isDm ? null : '说书人'].filter(Boolean).join('、')}</div>}
       <div className="msgs">
         {!msgs.length && <span className="sep" style={{ marginTop: 40 }}>还没有消息</span>}
         {msgs.map(m => {
@@ -123,7 +127,7 @@ export function Thread({ room, myId, update, ch, back }) {
           return (
             <Fragment key={m.id}>
               {sep && <span className="sep">{when}</span>}
-              {ch === 'evil' && !mine && <span className="gold" style={{ marginBottom: -8 }}>{m.from === DM ? '说书人' : tagOf(g, m.from)}</span>}
+              {secret && (!mine || m.as) && <span className="gold" style={{ marginBottom: -8, alignSelf: mine ? 'flex-end' : undefined }}>{m.as ? tagOf(g, m.as) : m.from === DM ? '说书人' : tagOf(g, m.from)}</span>}
               <Bubble m={m} g={g} mine={mine} isDm={isDm} />
             </Fragment>
           );
@@ -134,6 +138,7 @@ export function Thread({ room, myId, update, ch, back }) {
         {seat && isDm && (mode === 'pick'
           ? <div className="acts">{[1, 2, 3].map(n => <button key={n} className="btn grow" onClick={() => { update(r => askSeats(r, seat.id, n)); setMode(null); }}>选 {n} 人</button>)}<button className="btn" onClick={() => setMode(null)}><G n="cross" /></button></div>
           : <div className="g2"><button className="btn" onClick={() => setMode('pick')}><G n="point" s={3} />请他选人</button><button className="btn" onClick={() => setMode('show')}><G n="eye" s={3} />给他看</button></div>)}
+        {isDm && fake && <div className="quick"><span className="dim" style={{ alignSelf: 'center' }}>你扮</span>{[null, ...g.fakeEvil.mates].map(id => <button key={id || 'dm'} className={`mark ${as === id ? 'on' : ''}`} aria-pressed={as === id} onClick={() => setAs(id)}>{id ? tagOf(g, id) : '说书人'}</button>)}</div>}
         <div className="quick">{quick.map(q => <button key={q} className="mark" onClick={() => post(q)}>{q}</button>)}</div>
         <form style={{ display: 'flex', gap: 12 }} onSubmit={e => { e.preventDefault(); if (text.trim()) { post(text.trim()); setText(''); } }}>
           <input className="fld" aria-label="消息" value={text} maxLength={200} onChange={e => setText(e.target.value)} placeholder="说点什么…" />
@@ -184,7 +189,7 @@ export function ShowPicker({ g, seatId, update, close, tag, done }) {
       <Bar icon="eye" title={`给 ${tagOf(g, seatId)} 看什么`} close={close} />
       <div className="body">
         <span className="dim">{tag ? '选一名善良玩家' : '玩家'}</span>
-        <div className="g4">{g.seats.map((s, i) => <button key={s.id} className={`pl ${seats.includes(s.id) ? 'on' : ''}`} aria-pressed={seats.includes(s.id)} data-testid={`show-seat-${i + 1}`} disabled={!!tag && (s.id === seatId || isEvilSeat(s))} onClick={() => pickSeat(s)}>{i + 1} {s.name}</button>)}</div>
+        <div className="g4">{g.seats.map((s, i) => <button key={s.id} className={`pl ${seats.includes(s.id) ? 'on' : ''}`} aria-pressed={seats.includes(s.id)} data-testid={`show-seat-${i + 1}`} disabled={!!tag && (s.id === seatId || isEvil(s))} onClick={() => pickSeat(s)}>{i + 1} {s.name}</button>)}</div>
         {[['在场的角色', ROLES.filter(r => inPlay.has(r.id))], ['不在场的角色', ROLES.filter(r => !inPlay.has(r.id))]].map(([l, rs]) => (
           <Fragment key={l}><span className="dim">{l}</span><div className="g4">{rs.map(r => <RoleCell key={r.id} id={r.id} on={roles.includes(r.id)} onClick={() => setRoles(tag ? [r.id] : flip(roles, r.id))} disabled={!!tag && isBadTeam(r.team)} />)}</div></Fragment>
         ))}

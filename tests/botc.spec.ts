@@ -179,7 +179,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
         await expect(step).toHaveAttribute('data-state', 'answer');
         if (id === 'po') await shot(dm, '20-kill');
         await main();
-        if (id === 'lunatic') { await expect(phone('po').getByTestId('info-pop')).toContainText('疯子今晚选了'); await phone('po').getByText('知道了').click(); }
+        if (id === 'lunatic') { await expect(phone('po').getByTestId('info-pop')).toContainText('今晚选了'); await phone('po').getByText('知道了').click(); }
       } else await dm.getByTestId('step-skip').click();
       await expect(step.and(dm.locator(`[data-step="${id}"]`))).toHaveCount(0);
       await settle(pages);
@@ -214,7 +214,18 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await expect(phone('po').getByText('恶魔阵营')).toHaveCount(0);
     await shot(phone('po'), '26-player-chats');
     await phone('lunatic').getByTestId('tab-chat').click();
-    await expect(phone('lunatic').getByTestId('chan-evil')).toHaveCount(0);
+    // the lunatic has a 密聊 too, indistinguishable from the demon's, but only the storyteller is in it
+    await expect(phone('lunatic').getByTestId('chan-evil')).toContainText('密聊');
+    await phone('lunatic').getByTestId('chan-evil').click(); await shot(phone('lunatic'), '26b-fake');
+    await expect(phone('lunatic').getByTestId('player')).not.toContainText('疯子');
+    await phone('lunatic').getByRole('button', { name: '今晚杀谁？' }).click();
+    await expect(phone('po').getByTestId('chan-evil')).not.toContainText('今晚杀谁');
+    await dm.getByTestId('tab-chat').click(); await dm.getByTestId('chan-fake').click();
+    await dm.locator('.mark').nth(1).click(); await dm.getByRole('button', { name: '好', exact: true }).click();
+    await shot(dm, '26c-fake-dm');
+    await expect(phone('lunatic').locator('.msgs')).toContainText('好');
+    await dm.getByRole('button', { name: '返回' }).click(); await dm.getByTestId('tab-grim').click();
+    await phone('lunatic').getByRole('button', { name: '返回' }).click();
     await phone('innkeeper').getByTestId('tab-roles').click(); await shot(phone('innkeeper'), '27-roles');
     await phone('innkeeper').getByRole('button', { name: '行动顺序' }).click(); await shot(phone('innkeeper'), '28-order');
 

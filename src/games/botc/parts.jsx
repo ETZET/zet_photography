@@ -74,13 +74,15 @@ export function Hold({ children, label = '按住看身份', cover }) {
   );
 }
 
-export function RoleFace({ id }) {
+/** align：莽夫换过阵营时用。 */
+export function RoleFace({ id, align }) {
   const r = ROLE[id];
+  const evil = align ? align === 'evil' : isBadTeam(r.team);
   return (
     <>
-      <span className={`tok xl ${isBadTeam(r.team) ? 'bad' : ''}`}><RoleIcon id={id} scale={5} /></span>
+      <span className={`tok xl ${evil ? 'bad' : ''}`}><RoleIcon id={id} scale={5} /></span>
       <h1 className={`s48 ${toneOf(id)}`} style={{ marginTop: 12 }}>{r.name}</h1>
-      <span className="s24">{TEAMS[r.team].label} · {isBadTeam(r.team) ? '邪恶' : '善良'}阵营</span>
+      <span className="s24">{TEAMS[r.team].label} · {evil ? '邪恶' : '善良'}阵营</span>
       <p className="s24" style={{ textAlign: 'left', lineHeight: '34px' }}>{r.ability}</p>
     </>
   );

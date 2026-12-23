@@ -17,7 +17,7 @@ export default function Player({ room, myId, update, leave }) {
   const chans = useChannels(room, myId);
   const unread = chans.reduce((a, c) => a + c.unread, 0);
   const pop = me && popupFor(g, myId);
-  useEffect(() => { if (pop?.id) navigator.vibrate?.(80); }, [pop?.id]);
+  // 不震动：大家坐在一起，手机放在桌上一震就知道谁被叫醒了
   useEffect(() => { setPeek(false); setTab('seats'); setCh(null); }, [g.phase, g.night]);
 
   if (!me) return <Screen><Bar title={room.code}><More onClick={leave} /></Bar><div className="body"><span className="dim">你在旁观</span></div></Screen>;
@@ -40,7 +40,7 @@ export default function Player({ room, myId, update, leave }) {
   );
 }
 
-const MyRole = ({ me }) => <Hold cover={<RoleFace id={me.shown || me.role} />} />;
+const MyRole = ({ me }) => <Hold cover={<RoleFace id={me.shown || me.role} align={me.shown ? undefined : me.align} />} />;
 
 /** 夜里所有人的屏幕都长这样，看不出谁有行动。 */
 function Asleep({ g, me, open }) {
@@ -121,8 +121,8 @@ function Seats({ g, me, update, leave, chat, back }) {
         {day && <Stat label="处决至少">{threshold(g)} 票</Stat>}
         <More onClick={leave} />
       </Bar>
-      <Ring seats={g.seats} look={look} pick={v ? null : s => setSel(s.id === me.id || s.id === sel ? null : s.id)}>
-        {v ? <><span className="opt">正在投 {tagOf(g, v.nominee)}</span><span><span className="s72">{n}</span><span className="s24"> / {need} 票</span></span><span>{n >= need ? '票数够了' : `还差 ${need - n} 票`}</span></>
+      <Ring seats={g.seats} look={look} pick={v ? null : s => setSel(s.id === sel ? null : s.id)}>
+        {v ? <><span className="opt">正在投 {tagOf(g, v.nominee)}</span><span><span className="s72">{n}</span><span className="s24"> / {need} 票</span></span><span>{n >= need ? '票数够了' : g.block && n === g.block.votes && n >= threshold(g) ? '和台上平票' : `还差 ${need - n} 票`}</span></>
           : day ? (g.executed ? <span className="s24">今天已经<br />处决过了</span> : <>
             {nl && <span>{nl.died.length ? <>昨晚死亡<br /><span className="s24">{nl.died.map(id => tagOf(g, id)).join('、')}</span></> : '昨晚没有人死亡'}{nl.back.length > 0 && <><br />复活 {nl.back.map(id => tagOf(g, id)).join('、')}</>}</span>}
             <span className="dim">点一个人，<br />提名或私聊</span></>)
@@ -132,11 +132,11 @@ function Seats({ g, me, update, leave, chat, back }) {
         {v ? <>
           <span style={{ lineHeight: '25px' }}>{tagOf(g, v.by)} 提名了 {tagOf(g, v.nominee)}。{block}</span>
           {canVote(me)
-            ? <button className={`btn big w ${up ? 'up' : 'go'}`} data-testid="hand" aria-pressed={up} onClick={() => update(r => raiseHand(r, me.id, !up))}><G n="hand" s={4} />{up ? '已举手，点一下放下' : me.dead ? '用掉最后一票' : '举手，处决他'}</button>
+            ? <button className={`btn big w ${up ? 'up' : 'go'}`} data-testid="hand" aria-pressed={up} onClick={() => update(r => raiseHand(r, me.id, !up, v.nominee))}><G n="hand" s={4} />{up ? '已举手，点一下放下' : me.dead ? '用掉最后一票' : '举手，处决他'}</button>
             : <button className="btn big w" disabled>你的最后一票用掉了</button>}
         </> : sel ? <>
-          <div style={{ lineHeight: '27px' }}><span className="s24">{tagOf(g, sel)}</span> <span className="dim">{why || '你今天还能提名一次'}</span></div>
-          <div className="acts"><button className="btn" onClick={() => chat(sel)}><G n="chat" s={3} />私聊</button>
+          <div style={{ lineHeight: '27px' }}><span className="s24">{sel === me.id ? '你自己' : tagOf(g, sel)}</span> <span className="dim">{why || '你今天还能提名一次'}</span></div>
+          <div className="acts">{sel !== me.id && <button className="btn" onClick={() => chat(sel)}><G n="chat" s={3} />私聊</button>}
             <button className="btn red grow" data-testid="nominate" disabled={!!why} onClick={() => { update(r => nominate(r, me.id, sel)); setSel(null); }}>提名，马上投票</button></div>
         </> : day && <span style={{ lineHeight: '25px' }}>{g.executed ? '等说书人宣布入夜。' : block}</span>}
         <MyRole me={me} />
