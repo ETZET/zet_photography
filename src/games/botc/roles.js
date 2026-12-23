@@ -74,14 +74,18 @@ export const SETUP = {
 };
 
 const META = {
-  dusk: { id: 'dusk', name: '黄昏', meta: true, text: '所有人闭眼。确认旅行者、标记。' },
-  minioninfo: { id: 'minioninfo', name: '爪牙信息', meta: true, text: '（7 人以上）唤醒所有爪牙，互相认识并指出恶魔。' },
-  demoninfo: { id: 'demoninfo', name: '恶魔信息', meta: true, text: '（7 人以上）唤醒恶魔，展示爪牙，再给 3 个不在场的善良角色作伪装。' },
-  dawn: { id: 'dawn', name: '黎明', meta: true, text: '等几秒，宣布昨晚死亡的玩家，所有人睁眼。' },
+  dusk: { id: 'dusk', name: '黄昏', meta: true, text: '大家的手机都黑屏了。看一眼标记对不对。' },
+  minioninfo: { id: 'minioninfo', name: '爪牙信息', meta: true, text: '让爪牙和恶魔互相认识，并开启他们的密聊。' },
+  demoninfo: { id: 'demoninfo', name: '恶魔信息', meta: true, text: '告诉恶魔他的爪牙，再给 3 个不在场的善良角色作伪装。' },
+  dawn: { id: 'dawn', name: '黎明', meta: true, text: '公布昨晚死亡的玩家。' },
 };
 
 const FIRST = ['dusk', 'minioninfo', 'lunatic', 'demoninfo', 'sailor', 'courtier', 'godfather', 'devilsadvocate', 'pukka', 'grandmother', 'chambermaid', 'dawn'];
 const OTHER = ['dusk', 'sailor', 'courtier', 'innkeeper', 'gambler', 'devilsadvocate', 'lunatic', 'exorcist', 'zombuul', 'pukka', 'shabaloth', 'po', 'assassin', 'godfather', 'gossip', 'professor', 'tinker', 'moonchild', 'grandmother', 'chambermaid', 'dawn'];
+
+/** 整个剧本的行动顺序（给玩家看的，不说谁在场）。 */
+export const ORDER = { first: FIRST, other: OTHER };
+export const STEP_META = META;
 
 /** 今晚要叫的步骤（只列在场的角色）。 */
 export function nightSteps(first, inPlay, playerCount) {

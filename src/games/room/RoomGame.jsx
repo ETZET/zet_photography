@@ -33,7 +33,9 @@ function useRoom(code) {
 
 /**
  * spec: { id, title, subtitle, emblem, art, howTo: [..], placeholder, maxPlayers,
- *         newRoom(): extra room fields, Lobby, Board, useBots, order(room) → seat ids }
+ *         newRoom(): extra room fields, Lobby, Board, useBots, order(room) → seat ids,
+ *         Entry?: own create/join page (gets { entry: useEntry(), exit }),
+ *         ownChrome?: Lobby / Board draw their own top bar (they get `leave`) }
  */
 export default function RoomGame(props) {
   return <ConfirmProvider><RoomInner {...props} /></ConfirmProvider>;
@@ -117,7 +119,7 @@ function RoomInner({ spec, onExit }) {
 
   return (
     <div>
-      <div className="flex items-center justify-between gap-3 mb-3 sm:mb-6">
+      {!(spec.ownChrome && (inRoom || (spec.Entry && !(code && !loaded) && !loadError))) && <div className="flex items-center justify-between gap-3 mb-3 sm:mb-6">
         <button className="px-btn dark sm" onClick={exit}>◀ 游戏厅</button>
         {inRoom && (
           <div className="flex items-center gap-2">
@@ -129,7 +131,7 @@ function RoomInner({ spec, onExit }) {
             <button className="px-btn dark sm" onClick={leave} data-testid="leave">离开</button>
           </div>
         )}
-      </div>
+      </div>}
 
       {code && !loaded ? (
         <div className="px-frame pad text-center c-dim">载入中…</div>
@@ -141,15 +143,15 @@ function RoomInner({ spec, onExit }) {
       ) : inRoom ? (
         <PlayersProvider order={room.phase === 'game' && room.game ? room.game.seats : room.players.map(p => p.id)} players={room.players} myId={myId}>
           {room.phase === 'game' && room.game
-            ? <Board room={room} myId={myId} update={update} busy={busy} />
-            : <Lobby room={room} myId={myId} update={update} busy={busy} />}
+            ? <Board room={room} myId={myId} update={update} busy={busy} leave={leave} />
+            : <Lobby room={room} myId={myId} update={update} busy={busy} leave={leave} />}
           {dealFx && room.phase === 'game' && room.game?.seats && (
             <DealFx seats={room.game.seats} myId={myId} title={`${spec.title} · 发牌`} sub={`${room.game.seats.length} 人`} onDone={() => setDealFx(false)} />
           )}
           <ConfirmOutlet />
         </PlayersProvider>
       ) : (
-        <Entry spec={spec} myId={myId} initialCode={missingMsg ? null : code} missingMsg={missingMsg} onEnter={setCode} />
+        <Entry spec={spec} myId={myId} initialCode={missingMsg ? null : code} missingMsg={missingMsg} onEnter={setCode} exit={exit} />
       )}
 
       {toast && (
@@ -160,12 +162,17 @@ function RoomInner({ spec, onExit }) {
 }
 
 // ---------- create / join ----------
-function Entry({ spec, myId, initialCode, missingMsg, onEnter }) {
+function Entry({ exit, ...props }) {
+  const entry = useEntry(props);
+  const View = props.spec.Entry || DefaultEntry;
+  return <View spec={props.spec} entry={entry} exit={exit} />;
+}
+
+function useEntry({ spec, myId, initialCode, missingMsg, onEnter }) {
   const [name, setName] = useState(() => { try { return clampName(localStorage.getItem('avalon:name') || ''); } catch { return ''; } });
   const [joinCode, setJoinCode] = useState(initialCode || '');
   const [error, setError] = useState(missingMsg || '');
   const [busy, setBusy] = useState(false);
-  const joining = !!initialCode;
 
   const saveName = () => { try { localStorage.setItem('avalon:name', name.trim()); } catch { /* ignore */ } };
   const units = nameUnits(name.trim());
@@ -209,6 +216,19 @@ function Entry({ spec, myId, initialCode, missingMsg, onEnter }) {
     }
   };
 
+  const nameProps = {
+    value: name,
+    onCompositionStart: () => { composing.current = true; },
+    onCompositionEnd: e => { composing.current = false; setName(clampName(e.currentTarget.value)); },
+    onChange: e => { setName(composing.current ? e.target.value : clampName(e.target.value)); setError(''); },
+  };
+  const codeProps = { value: joinCode, onChange: e => { setJoinCode(e.target.value.replace(/[^a-z]/gi, '').toUpperCase()); setError(''); } };
+  const roll = () => { setName(randomName(name.trim())); setError(''); };
+  return { joining: initialCode || null, units, nameProps, codeProps, roll, create, join, busy, error };
+}
+
+function DefaultEntry({ spec, entry }) {
+  const { joining, units, nameProps, codeProps, roll, create, join, busy, error } = entry;
   return (
     <div className="max-w-[880px] mx-auto">
       <div className="text-center mb-10">
@@ -223,20 +243,17 @@ function Entry({ spec, myId, initialCode, missingMsg, onEnter }) {
 
       <div className="grid grid-cols-1 gap-6 md:grid-cols-2 items-stretch">
         <div className="px-frame pad flex flex-col gap-3 md:order-2 min-w-0">
-          <div className="px-title">{joining ? `加入房间 ${initialCode}` : spec.enterTitle || '进入房间'}</div>
+          <div className="px-title">{joining ? `加入房间 ${joining}` : spec.enterTitle || '进入房间'}</div>
           <label className="flex flex-col gap-1">
             <span className="fs-12 c-dim flex justify-between">
               <span>你的名字（中文最多 {NAME_MAX_UNITS / 2} 字，英文最多 {NAME_MAX_UNITS} 个字母）</span>
               <span className={units >= NAME_MAX_UNITS ? 'c-gold' : 'c-mute'} data-testid="name-units">{units}/{NAME_MAX_UNITS}</span>
             </span>
             <span className="flex gap-2 items-stretch">
-              <input className="px-input flex-1 min-w-0" value={name} placeholder={spec.placeholder} data-testid="name-input"
-                onCompositionStart={() => { composing.current = true; }}
-                onCompositionEnd={e => { composing.current = false; setName(clampName(e.currentTarget.value)); }}
-                onChange={e => { setName(composing.current ? e.target.value : clampName(e.target.value)); setError(''); }}
+              <input className="px-input flex-1 min-w-0" {...nameProps} placeholder={spec.placeholder} data-testid="name-input"
                 onKeyDown={e => e.key === 'Enter' && (joining ? join() : create())} />
               <button type="button" className="px-btn dark sm shrink-0" data-testid="random-name" aria-label="随机起名" title="随机起个名字"
-                onClick={() => { setName(randomName(name.trim())); setError(''); }}>
+                onClick={roll}>
                 <PixelSprite name="dice" scale={3} />
               </button>
             </span>
@@ -251,8 +268,7 @@ function Entry({ spec, myId, initialCode, missingMsg, onEnter }) {
                 <span className="flex-1 h-[3px] bg-[#3b2f6c]" />或输入房间号<span className="flex-1 h-[3px] bg-[#3b2f6c]" />
               </div>
               <div className="flex items-center">
-                <input className="px-input flex-1 min-w-0 text-center tracking-[0.4em] uppercase" value={joinCode} maxLength={4} placeholder="ABCD"
-                  onChange={e => { setJoinCode(e.target.value.replace(/[^a-z]/gi, '').toUpperCase()); setError(''); }}
+                <input className="px-input flex-1 min-w-0 text-center tracking-[0.4em] uppercase" {...codeProps} maxLength={4} placeholder="ABCD"
                   onKeyDown={e => e.key === 'Enter' && join()} />
                 <button className="px-btn" disabled={busy} onClick={join}>加入</button>
               </div>
