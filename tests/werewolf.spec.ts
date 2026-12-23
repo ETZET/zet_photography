@@ -57,11 +57,21 @@ async function snapDawn(host: Page) {
 }
 
 async function dismiss(page: Page) {
-  for (const id of ['close-dawn', 'close-vote', 'close-seer']) {
+  for (const id of ['close-dawn', 'close-vote', 'close-shot', 'close-seer']) {
     const b = page.getByTestId(id);
     if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});
   }
 }
+
+
+/** 选板子 / 自定义 / one house rule, through the lobby pages. */
+const boards = (p: Page) => p.getByTestId('open-boards').click();
+const setRule = async (p: Page, key: string, val: string) => {
+  await p.getByTestId(`rule-row-${key}`).click();
+  await p.getByTestId(`rule-${key}-${val}`).click();
+  await expect(p.getByTestId(`rule-${key}-${val}`)).toHaveAttribute('aria-checked', 'true');
+  await p.getByTestId('rule-done').click();
+};
 
 const active = (g: G, id: string) => (g.dead[id] < 2 ? g.hands[id].cards[g.dead[id]] : null);
 const alive = (g: G) => g.seats.filter(id => g.dead[id] < 2);
@@ -106,34 +116,39 @@ test('双身份狼人 full game on phones', async ({ browser }) => {
   await expect(host.getByTestId('deck')).toContainText('狼人×2');
   await snap(host, 'lobby');
   // common setups list, each with its simulated balance
+  await boards(host);
   await expect(host.getByTestId('preset-standard')).toHaveAttribute('aria-pressed', 'true');
-  await host.getByTestId('presets').scrollIntoViewIfNeeded();
   await snap(host, 'lobby-presets');
   await host.getByTestId('preset-jgl').click();
   await settle(pages);
-  await expect(pages[2].getByTestId('preset-jgl')).toHaveAttribute('aria-pressed', 'true');
+  await expect(pages[2].getByTestId('board-name')).toHaveText('金刚狼局');
+  await host.getByTestId('use-board').click();
   await host.getByTestId('toggle-rules').click();
   await expect(host.getByTestId('rule-card')).toBeVisible();
   await snap(host, 'lobby-rules');
+  await host.getByTestId('close-rules').click();
 
   // DIY: an absurd deck triggers the balance warning
+  await boards(host);
   await host.getByTestId('toggle-diy').click();
   for (let i = 0; i < 2; i++) await host.getByTestId('wolf-plus').click();
   await settle(pages);
   await expect(host.getByTestId('balance-warning').first()).toBeVisible();
-  await expect(host.getByTestId('preset-custom')).toBeVisible();
-  await host.getByTestId('diy').scrollIntoViewIfNeeded();
   await snap(host, 'lobby-diy-warning');
+  await host.getByTestId('close-diy').click();
+  await expect(host.getByTestId('preset-custom')).toBeVisible();
+  await host.getByTestId('toggle-diy').click();
   await host.getByTestId('reset-rules').click();
   await settle(pages);
-  await expect(host.getByTestId('preset-standard')).toHaveAttribute('aria-pressed', 'true');
+  await expect(host.getByTestId('wolf-count')).toHaveText('2');
   // DIY house rules on top of the tuned deck; every phone must see them
-  for (const id of ['rule-wake-all', 'rule-reveal-show', 'rule-mute-yes', 'rule-selfSave-first', 'rule-win-baby', 'rule-peace-three']) await host.getByTestId(id).click();
+  for (const [k, v] of [['wake', 'all'], ['reveal', 'show'], ['mute', 'yes'], ['selfSave', 'first'], ['win', 'baby'], ['peace', 'three']]) await setRule(host, k, v);
+  await host.getByTestId('use-diy').click();
   await settle(pages);
-  await pages[3].getByTestId('toggle-diy').click();
-  await expect(pages[3].getByTestId('rule-wake-all')).toHaveAttribute('aria-checked', 'true');
-  await expect(host.getByTestId('rule-card')).toContainText('晚上都睁眼');
-  await expect(host.getByTestId('rule-card')).toContainText('金宝宝');
+  await pages[3].getByTestId('toggle-rules').click();
+  await expect(pages[3].getByTestId('rule-card')).toContainText('晚上都睁眼');
+  await expect(pages[3].getByTestId('rule-card')).toContainText('金宝宝');
+  await pages[3].getByTestId('close-rules').click();
   await host.getByTestId('start-game').click();
   if (await host.getByTestId('confirm').isVisible().catch(() => false)) await host.getByTestId('confirm-ok').click();
   await settle(pages);
@@ -225,6 +240,10 @@ test('双身份狼人 full game on phones', async ({ browser }) => {
       for (const id of c.ids.filter(x => !(x in c.acked))) {
         const p = pageOf(id);
         await dismiss(p);
+        // the first page is the same for everyone and names no card
+        await expect(p.getByTestId('loss-cover')).toBeVisible();
+        await snap(p, 'lost-life-covered');
+        await p.getByTestId('see-loss').click();
         if (c.hunter === id) {
           await tap(p, pick(alive(g).filter(x => x !== id)));
           await snap(p, 'hunter');
@@ -271,7 +290,10 @@ test('双身份狼人 full game on phones', async ({ browser }) => {
       const pk: string[] = (g as any).pk || [];
       const cands = pk.length ? pk : alive(g);
       const suspect = pick(cands.filter(id => wolfCamp(g, id))) || pick(cands);
+      await dismiss(host);
+      await host.getByTestId('open-rules').click();
       await expect(host.getByTestId('house-rules')).toBeVisible();
+      await host.getByTestId('close-rules').click();
       for (const [i, v] of voters(g).filter(v => !pk.includes(v)).entries()) {
         const p = pageOf(v);
         await dismiss(p);

@@ -159,6 +159,8 @@
 .px-tile { display: flex; gap: 18px; align-items: center; text-align: left; width: calc(100% - 12px); cursor: pointer; border: none; color: inherit; padding: 18px; }
 .px-tile:hover:not(:disabled) { background: var(--panel-2); }
 .px-tile:disabled { cursor: default; opacity: 0.5; }
+/* phones: compact rows, so the whole hall fits on one screen */
+@media (max-width: 640px) { .px-tile { padding: 8px 12px; gap: 14px; min-height: 84px; } .px-tile .fs-24 { font-size: 18px; } .px-tile svg { width: 60px; height: 60px; } }
 
 /* ---------- round table ---------- */
 .px-table { position: relative; width: 100%; aspect-ratio: 16 / 11; max-height: 560px; margin: 0 auto; }

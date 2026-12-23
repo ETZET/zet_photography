@@ -19,7 +19,9 @@ let n = 0;
 async function shot(page: Page, title: string, note = '', { full = true, view = '' } = {}) {
   n += 1;
   const file = `${String(n).padStart(2, '0')}.png`;
+  await page.bringToFront(); // animations stand still in a background tab
   await page.waitForTimeout(900); // let stepped animations land
+  await fits(page, title);
   await page.screenshot({ path: `${OUT}/${file}`, fullPage: full });
   const who = await page.evaluate(() => {
     const w = window as any; const id = sessionStorage.getItem('avalon:pid');
@@ -33,16 +35,31 @@ const stage = (host: Page, spec: Spec) => host.evaluate(async s => { const m = a
 
 async function dismissAll(pages: Page[]) {
   for (const p of pages) {
-    for (const id of ['close-dawn', 'close-vote', 'close-seer']) {
+    for (const id of ['close-dawn', 'close-vote', 'close-shot', 'close-seer']) {
       const b = p.getByTestId(id);
       if (await b.isVisible().catch(() => false)) await b.click({ timeout: 3000 }).catch(() => {});
     }
   }
 }
 const tap = (p: Page, name: string) => p.getByTestId(`seat-${name}`).click();
-const scrollTo = (p: Page, id: string) => p.getByTestId(id).last().scrollIntoViewIfNeeded();
-const hold = (p: Page, id: string) => p.getByTestId(id).dispatchEvent('pointerdown');
-const release = (p: Page, id: string) => p.getByTestId(id).dispatchEvent('pointerup');
+const click = async (p: Page, ...ids: string[]) => { for (const id of ids) await p.getByTestId(id).click(); };
+/** Nothing may stick out sideways, and the bar at the bottom may not cover the last button. */
+async function fits(p: Page, label: string) {
+  const bad = await p.evaluate(() => {
+    const out: string[] = [];
+    if (document.documentElement.scrollWidth > window.innerWidth + 1) out.push(`page ${document.documentElement.scrollWidth}px wide`);
+    document.querySelectorAll('.ww button, .ww .px-who, .ww .px-tag').forEach(e => { const r = e.getBoundingClientRect(); if (r.width && (r.left < -1 || r.right > window.innerWidth + 1)) out.push(e.textContent || ''); });
+    return out;
+  });
+  expect(bad, label).toEqual([]);
+  // on a night / vote screen the button that commits the choice is fully above the identity bar
+  const hidden = await p.evaluate(() => {
+    const bar = document.querySelector('.ww-id')?.getBoundingClientRect();
+    const b = document.querySelector('[data-testid=wolf-kill], [data-testid=vote-go], [data-testid=speak-done]')?.getBoundingClientRect();
+    return bar && b && !document.querySelector('.ww-sheet:not([hidden]), .px-overlay') ? Math.round(b.bottom - bar.top) : -1;
+  });
+  expect(hidden, `${label}: main button under the bar`).toBeLessThanOrEqual(0);
+}
 
 // seats: 村长 阿花 铁柱 小美 老王 二狗
 const MAIN = [['seer', 'villager'], ['wolf', 'villager'], ['villager', 'villager'], ['witch', 'villager'], ['wolf', 'hunter'], ['guard', 'villager']];
@@ -102,24 +119,29 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await tap(host, '阿花');
   await shot(host, '房主直接换位', '房主点两个座位就能换');
   await tap(host, '小美');
-  await scrollTo(host, 'cupid-mode');
-  await shot(host, '丘比特模式（人不够）', '特殊模式卡片；不到 8 人不能开', { full: false });
-  await host.getByTestId('toggle-rules').click();
-  await scrollTo(host, 'rule-card');
-  await shot(host, '规则说明', '包括发言顺序和平票规则');
-  await host.getByTestId('toggle-rules').click();
-  await host.getByTestId('toggle-diy').click();
-  await scrollTo(host, 'diy');
-  await shot(host, '自定义 DIY', '选中项实心金色，★ 只是角标；说明在选项下面');
+  await click(host, 'open-boards');
+  await shot(host, '选板子', '平衡的排前面');
+  await click(host, 'open-cupid');
+  await shot(host, '丘比特模式（人不够）', '不到 8 人不能开', { full: false });
+  await click(host, 'close-cupid', 'close-boards', 'toggle-rules');
+  await shot(host, '本局规则');
+  await click(host, 'tab-decks');
+  await shot(host, '几个人怎么配');
+  await click(host, 'close-rules', 'open-boards', 'toggle-diy');
+  await shot(host, '自定义');
+  await click(host, 'rule-row-wake');
+  await shot(host, '改一条规则');
+  await click(host, 'rule-done');
   for (let i = 0; i < 2; i++) await host.getByTestId('wolf-plus').click();
   await host.waitForTimeout(300);
-  await scrollTo(host, 'balance-warning');
-  await shot(host, '失衡警告', '狼牌太多：红色「非常不平衡」');
+  await shot(host, '失衡警告', '狼牌太多：一键恢复推荐');
+  await click(host, 'use-diy');
   await host.getByTestId('start-game').click();
   await expect(host.getByTestId('confirm')).toBeVisible();
   await shot(host, '开局前确认', '极度失衡时点开局会再确认一次', { full: false });
-  await host.getByTestId('confirm-cancel').click();
-  await host.getByTestId('preset-standard').click();
+  await click(host, 'confirm-cancel', 'open-boards', 'preset-standard', 'use-board', 'open-menu');
+  await shot(host, '房间菜单', '', { full: false });
+  await click(host, 'close-menu');
 
   // seats back to the original order for the staged scenes
   await host.evaluate(async () => {
@@ -171,7 +193,9 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await expect(host.getByTestId('dawn-reveal')).toBeVisible({ timeout: 15_000 });
   await shot(host, '天亮公告', '遮罩几乎不透明', { full: false });
   await dismissAll(pages);
-  await shot(P('铁柱'), '失去一条命：确认', '只有自己看得到；说明第二张牌意味着什么');
+  await shot(P('铁柱'), '掉命：先遮住', '所有掉命的人看到的都一样');
+  await click(P('铁柱'), 'see-loss');
+  await shot(P('铁柱'), '掉命：两张一样');
   await shot(host, '其他人在等确认', '看不出谁是猎人');
   await P('铁柱').getByTestId('ack-loss').click();
   await host.waitForTimeout(400);
@@ -184,14 +208,16 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await shot(P(first), '轮到你发言', '发言顺序：从死者旁边开始，方向随机；带计时');
   await shot(host, '白天（房主）', '房主可以跳到下一位，或随时开投票');
   await P(first).getByTestId('speak-done').click();
-  await hold(P('铁柱'), 'hand-peek');
-  await scrollTo(P('铁柱'), 'hand-peek');
-  await shot(P('铁柱'), '我的牌（按住看）', '失去第一条命后的身份说明');
-  await release(P('铁柱'), 'hand-peek');
-  await hold(P('村长'), 'hand-peek');
-  await scrollTo(P('村长'), 'hand-peek');
-  await shot(P('村长'), '预言家的查验记录', '查验结果不再挂在圆桌上，只在按住的手牌里');
-  await release(P('村长'), 'hand-peek');
+  await click(P('铁柱'), 'toggle-hand');
+  await shot(P('铁柱'), '身份条（显示）', '默认遮住，点一下才显示');
+  await click(P('铁柱'), 'open-cards');
+  await shot(P('铁柱'), '我的两张牌');
+  await click(P('铁柱'), 'role-help-open');
+  await shot(P('铁柱'), '身份细则');
+  await click(P('铁柱'), 'close-role-help', 'toggle-hand');
+  await click(P('村长'), 'toggle-hand', 'open-cards');
+  await shot(P('村长'), '预言家的查验记录');
+  await click(P('村长'), 'close-cards', 'toggle-hand');
   await host.getByTestId('start-vote').click();
   await tap(P('阿花'), '村长');
   await shot(P('阿花'), '投票', '');
@@ -203,12 +229,16 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await host.waitForTimeout(2200);
   await shot(host, '投票结果', '', { full: false });
   await dismissAll(pages);
-  await P('阿花').getByTestId('ack-loss').click();
+  await shot(P('阿花'), '被投票：先遮住', '白天和夜里掉命是同一页');
+  await click(P('阿花'), 'see-loss');
+  await shot(P('阿花'), '换命：狼人变村民');
+  await click(P('阿花'), 'ack-loss');
   await host.waitForTimeout(300);
   await dismissAll(pages);
   await shot(host, '黄昏', '投票后先停在黄昏，房主点「天黑请闭眼」才入夜');
-  await host.getByTestId('log').scrollIntoViewIfNeeded();
+  await click(host, 'open-log');
   await shot(host, '公开记录', '');
+  await click(host, 'close-log');
 
   // -------------------------------------------------------- rare flows
   section = '特殊流程';
@@ -238,14 +268,14 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await stage(host, { hands: [['seer', 'villager'], ['wolf', 'villager'], ['villager', 'villager'], ['witch', 'villager'], ['hunter', 'villager'], ['guard', 'wolf']],
     then: 'R.guardAct(g, ids[5], ids[0]); R.seerAct(g, ids[0], ids[2]); R.wolfAct(g, ids[1], ids[4]); R.witchAct(g, ids[3], {}); R.settleNight(g, Infinity);' });
   await dismissAll(pages);
+  await click(P('老王'), 'see-loss');
   await tap(P('老王'), '阿花');
   await shot(P('老王'), '猎人开枪', '在同一个「失去一条命」面板里选；别人看不出');
   await P('老王').getByTestId('hunter-shoot').click();
   await P('老王').getByTestId('confirm-ok').click();
-  await host.waitForTimeout(400);
+  await expect(host.getByTestId('shot-reveal')).toBeVisible();
+  await shot(host, '有人开枪', '不亮牌时不写是谁', { full: false });
   await dismissAll(pages);
-  await host.getByTestId('log').scrollIntoViewIfNeeded();
-  await shot(host, '开枪记录', '不亮牌时记录写「有人开枪」，不写是谁');
   // mute + reveal
   await stage(host, { hands: MAIN, rules: { mute: 'yes', reveal: 'show' }, then: `${NIGHT1} ${ACK_ALL} R.startVote(g);` });
   await dismissAll(pages);
@@ -260,7 +290,6 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   // force dawn
   await stage(host, { hands: MAIN, then: 'g.nightStart = Date.now() - 120000;' });
   await expect(host.getByTestId('force-dawn')).toBeVisible({ timeout: 8000 });
-  await host.getByTestId('force-dawn').scrollIntoViewIfNeeded();
   await shot(host, '强制天亮', '夜里太久没结束时，只有房主看到这个按钮', { full: false });
 
   // ---------------------------------------------------------------- end
@@ -269,6 +298,8 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await dismissAll(pages);
   await shot(host, '好人胜利（房主）', '全员亮牌 + 夜晚复盘');
   await shot(P('阿花'), '好人胜利（狼人视角）', '');
+  await click(P('阿花'), 'open-recap');
+  await shot(P('阿花'), '每晚复盘');
   await stage(host, { hands: MAIN, rules: { win: 'baby', peace: 'three' },
     then: 'g.dead[ids[2]] = 1; R.guardAct(g, ids[5], ids[0]); R.seerAct(g, ids[0], ids[3]); R.wolfAct(g, ids[1], ids[2]); R.wolfAct(g, ids[4], ids[2]); R.witchAct(g, ids[3], {}); R.settleNight(g, Infinity);' });
   await dismissAll(pages);
@@ -292,6 +323,24 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
     await shot(P('小美'), `${label} · 投票`, '', { full: false, view: `${w}×${h}` });
   }
 
+  // -------------------------------------------------------------- 警长
+  section = '警长';
+  for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
+  await stage(host, { hands: MAIN, rules: { sheriff: 'yes' }, then: NIGHT1 });
+  await shot(host, '竞选报名');
+  await stage(host, { hands: MAIN, rules: { sheriff: 'yes' }, then: `${NIGHT1} ids.forEach((id, i) => R.electSign(g, id, [0, 3, 4].includes(i))); g.elect.order = [ids[0], ids[3], ids[4]];` });
+  await shot(host, '竞选发言');
+  await click(host, 'elect-start-vote');
+  await tap(P('铁柱'), '村长');
+  await shot(P('铁柱'), '警长投票');
+  await stage(host, { hands: MAIN, rules: { sheriff: 'yes' }, then: `${NIGHT1} ids.forEach((id, i) => R.electSign(g, id, i === 0)); ${ACK_ALL}` });
+  await dismissAll(pages);
+  await shot(host, '警长选发言顺序');
+  await stage(host, { hands: MAIN, rules: { sheriff: 'yes' }, then: `g.dead[ids[2]] = 1; ${NIGHT1} ids.forEach((id, i) => R.electSign(g, id, i === 2));` });
+  await dismissAll(pages);
+  await tap(P('铁柱'), '小美');
+  await shot(P('铁柱'), '移交警徽');
+
   // ------------------------------------------------------------ 丘比特
   section = '丘比特模式';
   for (const p of pages) await p.setViewportSize({ width: 390, height: 844 });
@@ -310,10 +359,11 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
     pages.push(p);
     NAMES.push(name);
   }
-  await host.getByTestId('toggle-cupid').click();
+  await click(host, 'open-boards', 'open-cupid', 'toggle-cupid');
   await host.waitForTimeout(400);
-  await scrollTo(host, 'cupid-mode');
   await shot(host, '开启丘比特模式（8 人）', '牌组里多一张丘比特，推荐牌组按模拟调过');
+  await click(host, 'close-cupid', 'close-boards');
+  await shot(host, '大厅（8 人）');
   const C8 = [['seer', 'villager'], ['wolf', 'villager'], ['villager', 'villager'], ['witch', 'villager'], ['wolf', 'hunter'], ['guard', 'villager'], ['cupid', 'villager'], ['wolf', 'villager']];
   await stage(host, { hands: C8, rules: { cupid: 'yes' } });
   await tap(P('阿强'), '铁柱');
@@ -332,11 +382,25 @@ test('双身份狼人 screen gallery', async ({ browser }) => {
   await host.waitForTimeout(2600);
   await shot(host, '殉情', '投出一个情侣，另一个跟着出局', { full: false });
   await dismissAll(pages);
+  await shot(P('铁柱'), '殉情：先遮住', '');
+  await click(P('铁柱'), 'see-loss');
   await shot(P('铁柱'), '殉情确认', '');
   // love win
   await stage(host, { hands: C8, rules: { cupid: 'yes' }, then: "R.cupidAct(g, ids[6], ids[2], ids[7]); R.guardAct(g, ids[5], ids[0]); R.seerAct(g, ids[0], ids[1]); R.wolfAct(g, ids[1], ids[3]); R.wolfAct(g, ids[4], ids[3]); R.wolfAct(g, ids[7], ids[3]); R.witchAct(g, ids[3], {}); R.settleNight(g, Infinity); " + ACK_ALL + " [0, 1, 3, 4].forEach(i => { g.dead[ids[i]] = 2; }); g.dead[ids[5]] = 1; R.startVote(g); R.voters(g).forEach(v => R.castVote(g, v, ids[5]));" });
   await dismissAll(pages);
   await shot(P('小红'), '情侣胜利', '人狼恋 + 丘比特活到最后');
+
+  // 8 players on the smallest phone: seats must not cover each other
+  await P('铁柱').setViewportSize({ width: 375, height: 548 });
+  await stage(host, { hands: C8, rules: { cupid: 'yes' } });
+  await shot(P('铁柱'), '8 人 · iPhone SE', '', { full: false, view: '375×548' });
+  const overlap = await P('铁柱').evaluate(() => {
+    const r = [...document.querySelectorAll('.ww-seat')].map(e => [e.querySelector('.ww-seat-top')!, e.querySelector('.ww-ring')!, e.querySelector('.px-who')!].map(x => x.getBoundingClientRect()));
+    let n = 0;
+    r.forEach((a, i) => r.slice(i + 1).forEach(b => a.forEach(x => b.forEach(y => { if (x.width && y.width && x.left < y.right - 1 && y.left < x.right - 1 && x.top < y.bottom - 1 && y.top < x.bottom - 1) n++; }))));
+    return n;
+  });
+  expect(overlap).toBe(0);
 
   fs.writeFileSync(`${OUT}/manifest.json`, JSON.stringify(manifest, null, 1));
 });
