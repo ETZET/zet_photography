@@ -10,25 +10,6 @@ export const toneOf = role => (isBadTeam(ROLE[role].team) ? 'evil' : 'good');
 const SHORT = { devilsadvocate: '代言人', pacifist: '和平主义' };
 export const shortName = id => SHORT[id] || ROLE[id].name;
 
-/** 夜里手机锁屏就看不到自己被叫醒了：在房间里一直亮着。 */
-export function useAwake() {
-  useEffect(() => {
-    if (!navigator.wakeLock) return undefined;
-    let lock = null, dead = false, asking = false;
-    const get = async () => {
-      if (dead || asking || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
-      asking = true;
-      try { const l = await navigator.wakeLock.request('screen'); if (dead) l.release(); else lock = l; } catch { /* 省电模式会拒绝，下次点屏幕再试 */ }
-      asking = false;
-    };
-    get();
-    document.addEventListener('visibilitychange', get);
-    window.addEventListener('pointerdown', get);
-    return () => { dead = true; document.removeEventListener('visibilitychange', get); window.removeEventListener('pointerdown', get); lock?.release().catch(() => {}); };
-  }, []);
-}
-export const canStayAwake = () => !!navigator.wakeLock;
-
 function Offline() {
   const [off, setOff] = useState(() => navigator.onLine === false);
   useEffect(() => {

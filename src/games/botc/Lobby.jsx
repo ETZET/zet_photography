@@ -7,13 +7,12 @@ import { hostSwap } from '../room/seats';
 import { ROLES, ROLE, TEAMS, SETUP, counts, randomPick } from './roles';
 import { RoleIcon } from './icons';
 import { MIN_SEATS, MAX_SEATS, seatPlayers, checkPicked, startGame } from './botcRules';
-import { Bar, More, Ring, RoleCell, Screen, Stat, canStayAwake, isBadTeam, useAwake } from './parts';
+import { Bar, More, Ring, RoleCell, Screen, Stat, isBadTeam } from './parts';
 import { RoleBook } from './Refs';
 
 const TEAM_ORDER = ['town', 'out', 'minion', 'demon'];
 
 export default function Lobby(props) {
-  useAwake();
   return props.room.hostId === props.myId ? <Host {...props} /> : <Waiting {...props} />;
 }
 
@@ -29,7 +28,6 @@ function Waiting({ room, myId, leave }) {
         : <div className="body" style={{ alignItems: 'center', justifyContent: 'center' }}><span>你坐</span><span className="s72 gold">{me + 1} 号</span><span className="dim">{ps.map((p, i) => `${i + 1} ${p.name}`).join('、')}</span></div>}
       <div className="dock last">
         {n > 2 && <div className="hrow" style={{ lineHeight: '27px' }}><G n="seat" s={4} /><span>你两边应该是 {side(-1)} 和 {side(1)}。坐错了就告诉说书人。</span></div>}
-        {!canStayAwake() && <div className="gold" style={{ lineHeight: '27px' }}>这个浏览器会自动锁屏，夜里会看不到自己被叫醒。请在手机设置里把自动锁屏改成「永不」。</div>}
         <button className="btn w" onClick={() => setBook(true)}><G n="scroll" s={3} />先看看角色表</button>
         <span className="dim" style={{ textAlign: 'center' }}>等说书人发身份…</span>
       </div>
