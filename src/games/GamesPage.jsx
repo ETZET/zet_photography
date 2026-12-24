@@ -50,7 +50,7 @@ export default function GamesPage({ gameId, onSelectGame }) {
 
   return (
     <PixelShell>
-      <header className="flex items-end justify-center gap-6 mt-6 mb-12">
+      <header className="flex items-end justify-center gap-6 mt-2 mb-5 sm:mt-6 sm:mb-12">
         <Torch scale={4} />
         <div className="text-center">
           <h2 className="fs-48 c-gold shadow-px">游戏厅</h2>
@@ -59,17 +59,17 @@ export default function GamesPage({ gameId, onSelectGame }) {
         <Torch scale={4} />
       </header>
 
-      <div className="grid gap-6 md:grid-cols-2 max-w-[860px] mx-auto">
+      <div className="grid gap-3 sm:gap-6 md:grid-cols-2 max-w-[860px] mx-auto">
         {GAMES.map(g => (
           <button key={g.id} className="px-frame px-tile" disabled={!g.ready} onClick={() => g.ready && onSelectGame(g.id)}>
             <div className={`px-portrait-bg ${g.ready ? '' : 'opacity-60'}`}>
               {g.ready ? <Portrait role={g.art} scale={3} className="px-bob" /> : <PixelSprite name="dice" scale={12} />}
             </div>
             <div className="min-w-0">
-              <div className="fs-12 c-dim tracking-[0.2em]">{g.en}</div>
+              <div className="fs-12 c-dim tracking-[0.2em] hidden sm:block">{g.en}</div>
               <div className="fs-24 mt-1">{g.title}</div>
-              <div className="fs-12 c-dim mt-2">{g.desc}</div>
-              {g.ready && <div className="fs-12 c-gold mt-3 px-blink">▶ 点击开始</div>}
+              <div className="fs-12 c-dim mt-1 sm:mt-2">{g.desc}</div>
+              {g.ready && <div className="fs-12 c-gold mt-3 px-blink hidden sm:block">▶ 点击开始</div>}
             </div>
           </button>
         ))}

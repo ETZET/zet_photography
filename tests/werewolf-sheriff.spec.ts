@@ -147,7 +147,9 @@ test('警长: a game on the phone', async ({ browser }) => {
   for (let i = 0; i < 7; i++) await host.getByTestId('add-bot').click();
 
   // 村规 turns the 警长 on, and it shows in the rule card and the DIY panel
+  await host.getByTestId('open-boards').click();
   await host.getByTestId('preset-village').click();
+  await host.getByTestId('use-board').click();
   await host.getByTestId('toggle-rules').click();
   await expect(host.getByTestId('rule-card')).toContainText('竞选警长');
 
@@ -177,7 +179,13 @@ test('警长: a game on the phone', async ({ browser }) => {
   expect(g.step).toBe('day');
   const el = g.log.find((l: any) => l.type === 'sheriff');
   expect(el).toBeTruthy();
-  await expect(host.getByTestId('log')).toContainText(el.to ? '当选警长' : '警徽流失');
+  // the news comes one at a time: who is 警长 first, then last night
+  await expect(host.locator('.ww-modal')).toHaveCount(1);
+  while (await host.getByTestId('dawn-reveal').count() === 0) await host.locator('.ww-modal [data-testid=close-sheriff]').first().click();
+  await host.getByTestId('close-dawn').click();
+  await host.getByTestId('open-log').click();
+  await expect(host.getByTestId('log')).toContainText(el.to ? '当选警长' : /警徽流失|没有警长/);
+  await host.getByTestId('close-log').click();
   if (el.to === g.seats[0]) {
     await host.getByTestId('sheriff-up').click();
     await expect(host.getByTestId('speak-rule')).toContainText('警长最后发言归票');
@@ -240,11 +248,16 @@ test('金刚狼技能 can be switched off in DIY', async ({ browser }) => {
   await host.getByTestId('name-input').fill('房主');
   await host.getByRole('button', { name: '创建房间' }).click();
   // only shown when a 金刚狼 can be dealt
-  await host.getByTestId('toggle-rules').click();
+  await host.getByTestId('open-boards').click();
   await host.getByTestId('toggle-diy').click();
-  await expect(host.getByTestId('rule-jglSkill-no')).toHaveCount(0);
-  await host.getByTestId('rule-doubleWolf-force').click();
-  await host.getByTestId('rule-jglSkill-no').click();
+  await expect(host.getByTestId('rule-row-jglSkill')).toHaveCount(0);
+  for (const [k, v] of [['doubleWolf', 'force'], ['jglSkill', 'no']]) {
+    await host.getByTestId(`rule-row-${k}`).click();
+    await host.getByTestId(`rule-${k}-${v}`).click();
+    await host.getByTestId('rule-done').click();
+  }
+  await host.getByTestId('use-diy').click();
+  await host.getByTestId('toggle-rules').click();
   await expect(host.getByTestId('rule-card')).toContainText('没有一刀两命的技能');
   const can = await host.evaluate(async () => {
     const R = await import('/src/games/werewolf/wolfRules.js');
@@ -272,12 +285,18 @@ test('狼人 see each other aim; 丘比特 starts underneath; 身份细则; sett
   for (let i = 0; i < 7; i++) await host.getByTestId('add-bot').click();
 
   // DIY shows each option's simulated good-camp win rate against the board's own deck
+  await host.getByTestId('open-boards').click();
   await host.getByTestId('preset-village').click();
   await host.getByTestId('toggle-diy').click();
+  await host.getByTestId('rule-row-sheriff').click();
   await expect(host.getByTestId('effect-note')).toContainText('村规金宝宝');
-  await expect(host.getByTestId('effect-sheriff')).toContainText('第一天竞选（板子）');
-  await expect(host.getByTestId('effect-sheriff')).toContainText('没有警长');
-  await expect(host.getByTestId('effect-jglSkill')).toContainText('没有技能');
+  await expect(host.getByTestId('rule-sheriff-yes')).toContainText('（板子）');
+  await expect(host.getByTestId('rule-sheriff-no')).toContainText('%');
+  await host.getByTestId('rule-done').click();
+  await host.getByTestId('rule-row-jglSkill').click();
+  await expect(host.getByTestId('rule-jglSkill-no')).toContainText('%');
+  await host.getByTestId('rule-done').click();
+  await host.getByTestId('use-diy').click();
 
   // 丘比特 dealt on top is flipped underneath when players arrange their own cards
   const flipped = await host.evaluate(async () => {
@@ -298,6 +317,11 @@ test('狼人 see each other aim; 丘比特 starts underneath; 身份细则; sett
     const m = await import('/tests/wwStage.js');
     await m.stage({ hands: [['wolf', 'villager'], ['wolf', 'villager'], ['seer', 'villager'], ['witch', 'villager'], ['hunter', 'villager'], ['guard', 'villager'], ['villager', 'villager'], ['villager', 'villager']] });
   });
+  // my identity is covered until I ask for it
+  await expect(host.getByTestId('open-cards')).toHaveCount(0);
+  await host.getByTestId('toggle-hand').click();
+  await expect(host.getByTestId('my-hand')).toContainText('现在是狼人');
+  await host.getByTestId('open-cards').click();
   await host.getByTestId('role-help-open').click();
   await expect(host.getByTestId('role-help')).toContainText('你点的人队友能实时看到');
   await host.getByTestId('close-role-help').click();

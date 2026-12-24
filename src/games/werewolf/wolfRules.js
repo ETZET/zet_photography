@@ -35,19 +35,19 @@ export const CUPID_MIN = 8;
 export const VILLAGE_MIN = 8;
 // 只杀金宝宝: every deal has 1–3 金宝宝 (players holding two 村民 cards).
 export const BABY_RANGE = [1, 3];
-export const CUPID_BLURB = '加入一张丘比特牌（拿到丘比特的人一定是好人阵营）。第一晚丘比特连两个人做情侣（可以连自己），一人出局另一人殉情，情侣放逐投票时不能投对方。人狼恋的情侣和丘比特变成丘比特阵营：活到只剩自己人才赢；情侣殉情后丘比特也不回好人阵营。';
+export const CUPID_BLURB = '加入一张丘比特牌（拿到丘比特的人一定是好人阵营）。第一晚丘比特连两个人做情侣（可以连自己），一人出局另一人殉情，情侣放逐投票时不能投对方。人狼恋的情侣和丘比特变成丘比特阵营：活到只剩自己人才赢；情侣殉情后丘比特也不回好人阵营。人狼恋的情侣还在场时，好人和狼人都不能赢。';
 export const JGL_BLURB = '金刚狼：两张牌都是狼。整局一次，可以一刀砍掉一个人的两条命，守卫和女巫的解药都挡不住。有一张狼牌出局后就不能再用。';
 export const JGL_BLURB_NOSKILL = '金刚狼：两张牌都是狼，两条命都是狼人。本局金刚狼没有一刀两命的技能，刀人和普通狼一样。';
 export const jglBlurb = rules => (rules?.jglSkill === 'no' ? JGL_BLURB_NOSKILL : JGL_BLURB);
 
 export const ROLE_BLURB = {
-  wolf: '这张牌在上面时，每晚和狼队友一起刀掉一个人的一条命。手里只要有一张狼牌，你就是狼人阵营。',
+  wolf: '这张牌正在用时，每晚和狼队友一起刀掉一个人的一条命。手里只要有一张狼牌，你就是狼人阵营。',
   villager: '没有技能。白天靠发言和投票找出狼人。',
-  seer: '每晚查验一人：看到的是他「当前那张牌」是好人还是狼人。',
+  seer: '每晚查验一人：看到的是他正在用的那张牌是好人还是狼人。',
   witch: '一瓶解药、一瓶毒药，整局各一次；同一晚只能用一瓶，不能自救。',
   hunter: '这张牌被刀或被投出局时，可以开枪带走一人的一条命（被毒不能开枪）。',
   guard: '每晚守护一人不被狼刀，不能连续两晚守同一人。同守同救也会死。',
-  cupid: '第一晚连两个人做情侣（可以连自己），不管这张牌在上还是在下都会发动。情侣一人出局，另一人殉情。',
+  cupid: '第一晚连两个人做情侣（可以连自己），这张牌排在前面还是后面都会发动。情侣一人出局，另一人殉情。',
 };
 
 // 2 cards per player → 2n cards. Villagers fill whatever is left.
@@ -65,8 +65,8 @@ export const RECOMMENDED = {
 // House rules differ a lot between groups, so the host picks. First option = default.
 export const VARIANTS = [
   { key: 'order', zh: '牌的顺序', opts: [['choose', '自己排', '看完两张牌，自己决定哪张先用'], ['random', '随机', '发到手就定了，不能调换']] },
-  { key: 'wake', zh: '夜里睁眼的狼', opts: [['top', '只有上面的狼牌', '狼牌压在下面时，第一条命没了才睁眼'], ['all', '所有狼牌', '狼牌在下面也睁眼刀人（隐狼）']] },
-  { key: 'seer', zh: '预言家验到', opts: [['card', '当前那张牌', '对方上面那张牌是好是狼'], ['camp', '阵营', '对方发到过狼牌就显示狼人（狼牌出局了也算）'], ['campJgl', '阵营（金刚狼验成好人）', '发到过狼牌就显示狼人，但金刚狼永远验出来是好人', true]] },
+  { key: 'wake', zh: '夜里睁眼的狼', opts: [['top', '正在用的狼牌', '狼牌排在后面的人，第一条命没了才睁眼'], ['all', '所有狼牌', '狼牌排在后面也睁眼刀人，可以用前面那张牌伪装（隐狼）']] },
+  { key: 'seer', zh: '预言家验到', opts: [['card', '正在用的那张牌', '对方正在用的那张牌是好是狼'], ['camp', '阵营', '对方发到过狼牌就显示狼人（狼牌出局了也算）'], ['campJgl', '阵营（金刚狼验成好人）', '发到过狼牌就显示狼人，但金刚狼永远验出来是好人', true]] },
   { key: 'doubleWolf', zh: '金刚狼（一人两张狼牌）', opts: [['no', '不会发到', '狼牌分散给不同的人'], ['maybe', '随机', '像线下洗牌一样，有没有看运气（人越少、狼牌越多越容易出）；拿到的人有金刚狼技能'], ['force', '必有一个', '保证有一人拿两张狼牌']] },
   { key: 'jglSkill', zh: '金刚狼技能', opts: [['yes', '一刀两命', '整局一次，一刀砍掉一个人的两条命，守卫和解药挡不住'], ['no', '没有技能', '金刚狼只是拿了两张狼牌的狼，刀人和普通狼一样']] },
   { key: 'selfSave', zh: '女巫自救', opts: [['never', '不能', ''], ['first', '仅首夜', ''], ['always', '可以', '']] },
@@ -90,14 +90,14 @@ export const changedRules = rules => VARIANTS.filter(v => rules[v.key] !== v.opt
 
 // Common setups the host picks from; DIY lives behind a collapsible editor.
 export const PRESETS = [
-  { id: 'standard', zh: '标准双身份', desc: '自己排牌，只有翻在上面的狼牌睁眼，屠边。最常见的玩法。', rules: {} },
-  { id: 'random', zh: '随机牌序', desc: '发到手顺序就定了，不能调换（开心狼人杀的双身份就是这样）。', rules: { order: 'random' } },
-  { id: 'hidden', zh: '隐狼局', desc: '狼牌压在下面也睁眼刀人，狼可以把另一张放上面伪装。', rules: { wake: 'all' } },
-  { id: 'jgl', zh: '金刚狼局', desc: '保证有一人拿两张狼牌，整局一次可以一刀砍两条命。', rules: { doubleWolf: 'force' } },
-  { id: 'mute', zh: '一死禁票', desc: '夜里失去第一条命的人当天不能投票；出局亮牌。', rules: { mute: 'yes', reveal: 'show' } },
-  { id: 'baby', zh: '金宝宝局', desc: '双民玩家是金宝宝，开局互相认识；狼人杀光金宝宝或神就赢，连续三个平安夜好人赢。', rules: { win: 'baby', peace: 'three' } },
-  { id: 'village', zh: '村规金宝宝', min: VILLAGE_MIN, desc: '第一天竞选警长；每局 1–3 个金宝宝，互相不认识，狼人杀光金宝宝就赢；金刚狼像线下洗牌一样看运气（没人知道这局有没有），预言家验阵营但金刚狼验成好人；连续三个平安夜好人赢。', rules: { win: 'babyOnly', babyMeet: 'no', doubleWolf: 'maybe', seer: 'campJgl', peace: 'three', sheriff: 'yes' } },
-  { id: 'city', zh: '屠城局', desc: '狼人要杀光所有好人才赢，好人更有余地，适合新手多的局。', rules: { win: 'city' } },
+  { id: 'standard', zh: '标准双身份', desc: '自己排牌，狼牌正在用才睁眼。最常见。', rules: {} },
+  { id: 'random', zh: '随机牌序', desc: '牌的先后发好就定了，不能换。', rules: { order: 'random' } },
+  { id: 'hidden', zh: '隐狼局', desc: '狼牌排在后面，夜里也睁眼刀人。', rules: { wake: 'all' } },
+  { id: 'jgl', zh: '金刚狼局', desc: '必有一人拿两张狼牌，能一刀砍两条命。', rules: { doubleWolf: 'force' } },
+  { id: 'mute', zh: '一死禁票', desc: '夜里掉第一条命，当天不能投票；掉命要亮牌。', rules: { mute: 'yes', reveal: 'show' } },
+  { id: 'baby', zh: '金宝宝局', desc: '两张村民是金宝宝，开局互认；金宝宝或神全没了狼人赢，三个平安夜好人赢。', rules: { win: 'baby', peace: 'three' } },
+  { id: 'village', zh: '村规金宝宝', min: VILLAGE_MIN, desc: '有警长，金宝宝互不认识，杀光金宝宝狼人就赢；可能有金刚狼，验成好人；三个平安夜好人赢。', rules: { win: 'babyOnly', babyMeet: 'no', doubleWolf: 'maybe', seer: 'campJgl', peace: 'three', sheriff: 'yes' } },
+  { id: 'city', zh: '屠城局', desc: '好人全部出局，狼人才赢。适合新手多的局。', rules: { win: 'city' } },
 ];
 export const presetRules = id => ({ ...DEFAULT_RULES, ...(PRESETS.find(p => p.id === id)?.rules || {}) });
 /** Which preset a room config matches ('custom' if the deck or rules were hand-edited). */
@@ -329,6 +329,7 @@ function startNight(g, now = Date.now()) {
   g.votes = {};
   g.pk = null;
   g.dusk = null;
+  g.outToday = [];
   advanceNight(g, now);
 }
 
@@ -553,17 +554,22 @@ export function ackLoss(g, id, { shoot = null } = {}) {
   }
   c.acked[id] = shoot || null;
   if (c.hunter === id) {
+    c.hunter = null; // one shot: a second notice below must not offer the gun again
     g.hunterUsed = true;
     if (shoot) {
       const card = loseLife(g, shoot, 'shot', { day: g.day });
       const show = R(g).reveal === 'show';
       g.log.push({ type: 'shot', day: g.day, from: show ? id : undefined, to: shoot, card: show ? card : undefined, love: loveDeaths(g) });
+      g.outToday = [...(g.outToday || []), shoot, ...(loveDeaths(g) || [])];
       if (checkWin(g)) return;
-      const extra = (g.lostNow || []).map(l => l.id).filter(x => !c.ids.includes(x));
-      c.ids.push(...extra);
+      // whoever the shot hit gets their own notice, even if they already confirmed an earlier loss
+      // (and a 警长 who is out only now still has to hand the badge on)
+      for (const x of new Set((g.lostNow || []).map(l => l.id))) {
+        if (!c.ids.includes(x)) c.ids.push(x);
+        delete c.acked[x];
+      }
       c.lost.push(...(g.lostNow || []));
       g.lostNow = [];
-      g.shotToday = [...(g.shotToday || []), shoot];
     } else if (R(g).reveal === 'show') {
       g.log.push({ type: 'shot', day: g.day, from: id, to: null });
     }
@@ -586,8 +592,9 @@ function enterDay(g, now = Date.now()) {
   g.step = 'day';
   const n = g.seats.length;
   const lost = g.lastNight?.night === g.day ? g.lastNight.lost : [];
-  const lastWords = [...new Set(lost.map(l => l.id))].filter(id => !isAlive(g, id) && g.day === 1);
-  g.shotToday = [];
+  // 遗言: out on the first night, or shot by the hunter this morning (a daytime death, like a vote)
+  const lastWords = [...new Set([...(g.day === 1 ? lost.map(l => l.id) : []), ...(g.outToday || [])])].filter(id => !isAlive(g, id));
+  g.outToday = [];
   if (g.sheriff && isAlive(g, g.sheriff)) {
     // 警长 picks 警左 / 警右, then speaks last (归票)
     g.speak = { order: lastWords, lastWords, at: 0, since: now, dir: null, after: null, pk: false, sheriff: g.sheriff, pick: true };
@@ -626,7 +633,9 @@ export function sheriffOrder(g, id, dir, isHost = false, now = Date.now()) {
 }
 
 /** Current speaker (or the host) passes the turn to the next speaker. */
-export function nextSpeaker(g, id, isHost = false, now = Date.now()) {
+export function nextSpeaker(g, id, isHost = false, now = Date.now(), expect = null) {
+  // the speaker and the host may both tap at once: the second tap must not skip the next person
+  if (expect && speakerNow(g) !== expect) return;
   must(['day', 'dusk', 'elect'].includes(g.step) && (g.speak || g.dusk || g.elect), '现在不是发言时间');
   const sp = g.step === 'dusk' ? g.dusk : g.step === 'elect' ? g.elect : g.speak;
   must(g.step !== 'elect' || sp.phase === 'speak', '现在不是发言时间');
@@ -673,6 +682,7 @@ export function castVote(g, id, target) {
   const tie = top.length > 1;
   const card = out ? loseLife(g, out, 'vote', { day: g.day }) : null;
   g.log.push({ type: 'vote', day: g.day, votes: { ...g.votes }, sheriff: g.sheriff && vs.includes(g.sheriff) ? g.sheriff : undefined, out, tie, pk: !!g.pk || undefined, card: R(g).reveal === 'show' ? card : undefined, love: loveDeaths(g) });
+  g.outToday = loveDeaths(g) || [];
   if (tie && R(g).pk === 'yes' && !g.pk) {
     // PK: the tied players speak again, everyone else votes once more
     g.pk = top;
@@ -813,7 +823,7 @@ export function passBadge(g, id, to) {
 // then the host calls 天黑请闭眼. Nobody's night panel shows up early.
 function enterDusk(g, now = Date.now()) {
   g.step = 'dusk';
-  const gone = [g.voteOut, ...(g.shotToday || [])].filter(id => id && !isAlive(g, id));
+  const gone = [g.voteOut, ...(g.outToday || [])].filter(id => id && !isAlive(g, id));
   g.dusk = { order: [...new Set(gone)], at: 0, since: now };
   g.voteOut = null;
 }
