@@ -143,8 +143,11 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await dm.getByRole('button', { name: '告诉她 2' }).click();
     await expect(cm.getByTestId('info-pop')).toContainText('2 人'); await cm.getByText('知道了').click();
     await expect(dm.getByTestId('dawn')).toContainText('没有人死');
+    await dm.getByTestId('dawn-say').click();
+    for (const p of pl) await expect(p.getByTestId('hush')).toContainText('天快亮了');
     await dm.getByTestId('dawn-go').click();
     await settle(pages);
+    for (const p of pl) { await expect(p.getByTestId('news')).toContainText('没有人死'); await p.getByTestId('news-ok').click(); }
 
     // --- day 1: a player nominates, the vote starts on every phone at once
     await shot(phone('courtier'), '16-day');
@@ -187,10 +190,35 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     // marked for the storyteller, but no phone knows yet
     let g = (await readRoom(dm)).game;
     expect(g.seats[at('chambermaid')].dead).toBe(false);
-    await expect(dm.getByTestId('dawn')).toContainText('死了');
+    await expect(dm.getByTestId('dawn')).toContainText('会死');
+    const cn = at('chambermaid') + 1;
     await shot(dm, '21-dawn');
+    // a draft survives a look at another tab, and no phone shows the result while the storyteller is still checking
+    await dm.getByTestId(`dawn-no-${cn}`).click(); await settle(pages);
+    await dm.getByTestId('tab-chat').click(); await dm.getByTestId('tab-grim').click();
+    await expect(dm.getByTestId('dawn')).toContainText('没有人死');
+    await dm.getByTestId(`dawn-yes-${cn}`).click();
+    for (const p of pl) await expect(p.getByTestId('asleep')).toBeVisible();
+    await dm.getByTestId('dawn-say').click();
+    await expect(dm.getByTestId('dawn-words')).toContainText(`${cn} 号`);
+    await shot(dm, '21b-say');
+    for (const p of pl) { await expect(p.getByTestId('hush')).toBeVisible(); await expect(p.locator('.bt')).not.toContainText('死了'); }
+    await shot(pl[0], '21c-hush');
     await dm.getByTestId('dawn-go').click();
     await settle(pages);
+    await expect(phone('chambermaid').getByTestId('news')).toContainText('你死了');
+    await shot(phone('chambermaid'), '21d-you-died'); await shot(phone('innkeeper'), '21e-news');
+    // announced the wrong thing: take it back, correct it, announce again
+    await dm.getByTestId('dawn-undo').click();
+    for (const p of pl) await expect(p.getByTestId('hush')).toContainText('更正中');
+    expect((await readRoom(dm)).game.seats[at('chambermaid')].dead).toBe(false);
+    await dm.getByTestId(`dawn-other-${at('courtier') + 1}`).click();
+    await expect(dm.getByTestId('dawn')).toContainText(`${at('courtier') + 1} 号`);
+    await dm.getByTestId(`dawn-other-${at('courtier') + 1}`).click();
+    await settle(pages);
+    await dm.getByTestId('dawn-say').click(); await dm.getByTestId('dawn-go').click();
+    await settle(pages);
+    for (const p of pl) { await expect(p.getByTestId('news')).toBeVisible(); await p.getByTestId('news-ok').click(); }
     await expect(phone('innkeeper').getByText('昨晚死亡')).toBeVisible();
     // public log: death without a role, no night choices
     await phone('innkeeper').getByTestId('tab-log').click();
@@ -199,6 +227,31 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     for (const w of ['侍女', '选了', '疯子', '珀']) await expect(log).not.toContainText(w);
     await shot(phone('innkeeper'), '22-log');
     await dm.getByTestId('tab-log').click(); await shot(dm, '23-dm-log'); await dm.getByTestId('tab-grim').click();
+
+    // --- a player closes the page: the game goes on, and the same link brings them back
+    const inn = phone('innkeeper');
+    await inn.getByTestId('tab-seats').click(); await inn.getByTestId('more').click();
+    await inn.getByRole('button', { name: '离开', exact: true }).click();
+    await expect(inn.getByTestId('entry')).toBeVisible();
+    expect((await readRoom(dm)).phase).toBe('game');
+    await inn.goto(`/game/botc/${code}?local=1`);
+    await expect(inn.getByTestId('player')).toBeVisible();
+    // --- a player comes back on a new phone (a new identity) and gets the old seat, role and chats
+    const ci = at('courtier'), old = pl[ci], fresh = await ctx.newPage();
+    fresh.on('pageerror', e => errors.push(e.message));
+    await fresh.goto(`/game/botc/${code}?local=1`);
+    await fresh.getByTestId('name-input').fill('新手机');
+    await fresh.getByRole('button', { name: '加入房间' }).click();
+    await expect(fresh.getByTestId('late')).toBeVisible(); await shot(fresh, '22b-late');
+    await dm.getByTestId('claim').click(); await shot(dm, '22c-claim');
+    await dm.getByTestId(`claim-${ci + 1}`).click(); await dm.getByRole('button', { name: '是他，接回' }).click();
+    await expect(fresh.getByTestId('news')).toBeVisible(); await fresh.getByTestId('news-ok').click();
+    await expect(fresh.getByTestId('player')).toBeVisible();
+    await fresh.getByTestId('hold').dispatchEvent('pointerdown');
+    await expect(fresh.locator('.cover')).toContainText('侍臣');
+    await fresh.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup')));
+    await old.close(); pl[ci] = fresh; pages[ci + 1] = fresh;
+    await expect(dm.getByTestId('claim')).toHaveCount(0);
 
     // --- chats
     await phone('grandmother').getByTestId('tab-chat').click();

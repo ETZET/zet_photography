@@ -6,10 +6,10 @@ import { GENERIC_REMINDERS, ROLE, ROLES, TEAMS, shuffle } from './roles';
 import { RoleIcon } from './icons';
 import { WAKE, wakeRoleOf } from './wake';
 import {
-  aliveCount, canVote, cancelVote, closeVote, curStep, dawn, dusk, endHint, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
-  noOf, nominate, nominateError, raiseHand, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, teamOf, threshold, votesNeeded, wake,
+  aliveCount, canUndoDawn, canVote, cancelVote, closeVote, curStep, dawn, draftDawn, dusk, endHint, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
+  noOf, nominate, nominateError, raiseHand, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, takeSeat, teamOf, threshold, undoDawn, votesNeeded, wake,
 } from './botcRules';
-import { REMINDER_GROUPS, dawnGuess, finishStep, guarded, holderOf, planStep, sendDemonInfo, skipHint } from './nightActs';
+import { REMINDER_GROUPS, dawnGuess, dawnRows, finishStep, guarded, holderOf, planStep, sendDemonInfo, skipHint } from './nightActs';
 import { Bar, More, Nav, Ring, RoleGroups, Screen, Stat, shortName, toneOf } from './parts';
 import { ChatList, ShowPicker, Thread, useChannels } from './Chat';
 import { LogView, RoleBook, answerText } from './Refs';
@@ -17,7 +17,7 @@ import { LogView, RoleBook, answerText } from './Refs';
 const STEP_ICON = { dusk: 'moon', dawn: 'sun', minioninfo: 'evil', demoninfo: 'evil' };
 const StepIcon = ({ step, s = 2 }) => (step.meta ? <span style={{ width: 24 * s, textAlign: 'center', flex: 'none' }}><G n={STEP_ICON[step.id]} s={s * 2} /></span> : <RoleIcon id={step.id} scale={s} />);
 
-export default function Storyteller({ room, myId, update, leave }) {
+export default function Storyteller({ room, myId, update, leave, busy }) {
   const g = room.game;
   const [tab, setTab] = useState('grim');
   const [ch, setCh] = useState(null);
@@ -27,11 +27,12 @@ export default function Storyteller({ room, myId, update, leave }) {
   const act = fn => update(r => { fn(r); return r; });
   const close = () => setOver(null);
   useEffect(() => setOver(null), [g.phase, g.night]);
-  const ctx = { room, g, act, update, open: setOver, close, leave, chat: id => { setOver(null); setTab('chat'); setCh(`dm:${id}`); } };
+  const ctx = { room, g, act, busy, update, open: setOver, close, leave, chat: id => { setOver(null); setTab('chat'); setCh(`dm:${id}`); } };
   const go = t => { setTab(t); setCh(null); setOver(null); };
 
   return (
     <Screen tone={g.phase} data-testid="storyteller">
+      {room.claims?.length > 0 && over?.k !== 'claim' && <button className="hrow" data-testid="claim" style={{ flex: 'none', minHeight: 48, padding: '0 14px', textAlign: 'left', background: '#f5c542', color: '#2a1a05' }} onClick={() => setOver({ k: 'claim' })}><span className="grow ell">{room.claims[0].name} 换了手机，想回到座位</span><span>处理</span></button>}
       {over ? <Overlay key={`${over.k}${over.id || ''}`} over={over} {...ctx} /> : ch ? <Thread room={room} myId={myId} update={update} ch={ch} back={() => setCh(null)} /> : <>
         {tab === 'grim' && (g.phase === 'night' ? <Night {...ctx} /> : <Day {...ctx} />)}
         {tab === 'chat' && <ChatList room={room} myId={myId} chans={chans} open={setCh} />}
@@ -49,6 +50,7 @@ function Overlay({ over, ...ctx }) {
   if (over.k === 'seat') return <SeatPage id={over.id} {...ctx} />;
   if (over.k === 'role') return <ChangeRole id={over.id} tab0={over.tab} {...ctx} />;
   if (over.k === 'marks') return <Marks id={over.id} {...ctx} />;
+  if (over.k === 'claim') return <ClaimPage {...ctx} />;
   if (over.k === 'exec') return <ExecPage {...ctx} />;
   if (over.k === 'show') return <ShowPicker g={g} seatId={over.id} update={update} close={close} tag={over.tag} done={over.step ? r => finishStep(r, over.step, {}) : undefined} />;
   return <EndPage {...ctx} act={act} />;
@@ -58,7 +60,7 @@ const face = s => ({ icon: s.role, bad: isEvil(s), sub: shortName(s.role), subTo
 
 // ---------------------------------------------------------------- 夜晚
 function Night(ctx) {
-  const { g, act, open } = ctx;
+  const { g, act, open, busy } = ctx;
   const [tap, setTap] = useState(null); // 等说书人点一个座位放标记
   const step = curStep(g);
   const stepId = step?.id;
@@ -74,6 +76,7 @@ function Night(ctx) {
   const chosen = ans?.seats || [];
   const done = a => act(r => finishStep(r, step, a));
   const run = a => {
+    if (busy) return; // 上一下还没存好，别连点到下一步
     if (a.tap) setTap(a.tap);
     else if (a.pick) open({ k: 'show', id: a.seat, tag: a.pick, step });
     else if (a.keep) act(a.run);
@@ -103,7 +106,7 @@ function Night(ctx) {
           <div className="grow"><div className="s24"><span className={step.meta ? 'gold' : toneOf(step.id)}>{step.name}</span>{holder && ` · ${tagOf(g, holder.id)}`}</div>
             <div style={{ lineHeight: '25px' }}>{hint ? <span className="gold">{hint}，可以跳过。</span> : state === 'wait' ? '他的手机上正在选…' : off ? <span className="gold">他{off}了，能力不生效。{state === 'info' || step.id === 'chambermaid' ? '可以给假信息。' : '照常让他选，别让他知道。'}</span> : lunaticWoke ? <span className="gold">选到了疯子，他今晚醒过算不算，由你决定。</span> : risky.length ? <span className="gold">{risky.map(id => `${noOf(g, id)} 号：${whyLives(g, id).map(w => w.why).join('、')}`).join('；')}</span> : step.text}</div></div></div>
         <div className="acts">
-          <button className="btn" data-testid="step-skip" onClick={() => done(null)}>{state === 'answer' && !off && /标记|醉酒|中毒|死/.test(acts[0]?.label) ? '不标记' : '跳过'}</button>
+          <button className="btn" data-testid="step-skip" onClick={() => !busy && done(null)}>{state === 'answer' && !off && /标记|醉酒|中毒|死/.test(acts[0]?.label) ? '不标记' : '跳过'}</button>
           {state === 'wake' && <button className={`btn grow ${hint ? '' : 'go'}`} data-testid="step-wake" onClick={() => act(r => wake(r, holder.id, wakeRoleOf(holder), step.id))}><G n="eye" s={3} /><span>叫醒 {holder.name}</span></button>}
           {state === 'wait' && <button className="btn grow" onClick={() => act(r => wake(r, holder.id, wakeRoleOf(holder), step.id))}>重新发一次</button>}
           {acts.map(a => <button key={a.label} className={`btn grow ${a === main && state !== 'wake' ? 'go' : ''}`} data-testid={a === main ? 'step-main' : undefined} onClick={() => run(a)}>{a.label}</button>)}
@@ -163,22 +166,68 @@ function StepList({ g, act, close }) {
   );
 }
 
-function Dawn({ g, act, bar, open }) {
-  const [died, setDied] = useState(() => dawnGuess(g).died);
-  const [back, setBack] = useState(() => dawnGuess(g).back);
-  const doubt = died.filter(id => guarded(g, [id]).length);
+const seg = (on, c) => ({ minHeight: 44, background: on ? (c === 'red' ? '#b92f38' : '#2f7a2a') : '#150f29', color: on ? '#fff' : '#b9addb', boxShadow: `inset 0 0 0 3px ${on ? (c === 'red' ? '#e86a6a' : '#6fd063') : '#3b2f6c'}` });
+/** 天亮：先核对，念完再同步到大家手机。 */
+function Dawn({ g, act, bar, open, busy }) {
+  const guess = dawnGuess(g), { died, back, say, fix } = { ...guess, ...g.dawn };
+  const rows = dawnRows(g), listed = new Set(rows.map(x => x.id));
   const flip = (a, x) => (a.includes(x) ? a.filter(y => y !== x) : [...a, x]);
-  const say = [died.length ? `昨晚，${died.map(id => tagOf(g, id)).join('、')}死了。` : '昨晚没有人死。', back.length ? `${back.map(id => tagOf(g, id)).join('、')}复活了。` : ''].join('');
+  const set = (k, id, on) => act(r => { const d = { ...dawnGuess(r.game), ...r.game.dawn }; if (d[k].includes(id) !== on) draftDawn(r, { [k]: flip(d[k], id) }, dawnGuess(r.game)); });
+  const names = ids => g.seats.filter(s => ids.includes(s.id)).map(s => `${noOf(g, s.id)} 号${s.name}`);
+  const ds = names(died), bs = names(back);
+  if (say) return (
+    <>
+      <Bar icon="moon" title="宣布死讯" />
+      <div className="body" style={{ justifyContent: 'center', gap: 24, padding: '0 24px' }} data-testid="dawn-words">
+        <span className="gold">念给大家听</span>
+        <span style={{ fontSize: 36, lineHeight: 1.4 }}>{fix ? '更正一下。' : '天亮了。'}<br />{ds.length ? <>昨晚，{ds.map((n, i) => <span key={n} style={{ display: 'block' }}>{n}{i < ds.length - 1 ? '、' : '死了。'}</span>)}</> : '昨晚没有人死。'}{bs.map(n => <span key={n} style={{ display: 'block' }}>{n}复活了。</span>)}</span>
+        <span className="dim">只念这些，别说是怎么死的。</span>
+      </div>
+      <div className="dock" data-testid="dawn">
+        <div className="hrow"><G n="phone" s={3} /><span>大家的手机还没显示死讯</span></div>
+        <div className="acts"><button className="btn" onClick={() => act(r => draftDawn(r, { say: false }))}>改名单</button><button className="btn go grow" data-testid="dawn-go" disabled={busy} onClick={() => act(r => { const d = r.game.dawn; if (d) dawn(r, d.died, d.back); })}>念完了，同步到手机</button></div>
+      </div>
+    </>
+  );
   return (
     <>
       {bar}
-      <Ring seats={g.seats} look={s => ({ ...face(s), now: died.includes(s.id) ? '死亡' : back.includes(s.id) ? '复活' : '' })} pick={s => (s.dead ? setBack(flip(back, s.id)) : setDied(flip(died, s.id)))}>
-        <span className="s24">昨晚谁死了？</span><span className="dim opt">按标记选好了，<br />点座位可以改</span>
-      </Ring>
-      <div className="dock" data-testid="dawn">
-        <div className="hrow"><div className="grow" aria-live="polite">{doubt.length > 0 && <div className="gold">{doubt.map(id => `${noOf(g, id)} 号：${whyLives(g, id).map(w => w.why).join('、')}`).join('；')}</div>}<div className="dim">大家会看到</div><div className="s24">{say}</div></div><button className="btn sm" onClick={() => open({ k: 'steps' })}>步骤</button></div>
-        <button className="btn go w" data-testid="dawn-go" onClick={() => act(r => dawn(r, died, back))}><G n="sun" s={3} />公布，进入第 {g.night} 天</button>
+      <div className="body" data-testid="dawn-check">
+        <div className="hrow"><span className="s24 grow">核对昨晚谁死了</span><button className="btn sm" onClick={() => open({ k: 'steps' })}>步骤</button></div>
+        {!rows.length && <span className="dim">昨晚没有人被攻击。</span>}
+        {rows.map(x => {
+          const s = seatOf(g, x.id), k = x.dead ? 'back' : 'died', on = (x.dead ? back : died).includes(x.id), n = noOf(g, x.id);
+          return (
+            <div key={x.id} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 12, background: '#221a3c' }}>
+              <div className="hrow" style={{ lineHeight: '25px' }}><span className={`tok ${isEvil(s) ? 'bad' : ''}`} style={{ margin: '0 4px' }}><RoleIcon id={s.role} scale={2} /></span><span className="grow"><span className="gold">{n}</span> {s.name} <span className={toneOf(s.role)}>{shortName(s.role)}</span><br />{x.why}{x.doubt && <span className="gold"><br />注意：{x.doubt}</span>}</span></div>
+              <div className="g2" style={{ gap: 6 }}>{(x.dead ? [['复活', true, 'green'], ['还是死的', false, 'red']] : [['死亡', true, 'red'], ['活着', false, 'green']]).map(([l, v, c]) => <button key={l} aria-pressed={on === v} data-testid={`dawn-${v ? 'yes' : 'no'}-${n}`} style={seg(on === v, c)} onClick={() => set(k, x.id, v)}>{l}</button>)}</div>
+            </div>
+          );
+        })}
+        <span className="dim" style={{ marginTop: 4 }}>还有别人死了或复活？点他</span>
+        <div className="g3" style={{ gap: 6 }}>{g.seats.filter(s => !listed.has(s.id)).map(s => { const k = s.dead ? 'back' : 'died', on = (s.dead ? back : died).includes(s.id); return <button key={s.id} className="ell" aria-pressed={on} data-testid={`dawn-other-${noOf(g, s.id)}`} style={{ ...seg(on, s.dead ? 'green' : 'red'), padding: '0 4px' }} onClick={() => set(k, s.id, !on)}>{noOf(g, s.id)} {s.name}{on ? (s.dead ? ' 复活' : ' 死') : s.dead ? '（已死）' : ''}</button>; })}</div>
       </div>
+      <div className="dock" data-testid="dawn">
+        <span className="s24" aria-live="polite">{[ds.length ? `${ds.join('、')}会死` : '昨晚没有人死', bs.length && `${bs.join('、')}复活`].filter(Boolean).join('，')}</span>
+        <span className="dim">{fix ? '大家的手机上写着「更正中」' : '大家的手机还是黑夜，看不到结果'}</span>
+        <button className="btn go w" data-testid="dawn-say" onClick={() => act(r => draftDawn(r, { say: true }, dawnGuess(r.game)))}>核对好了，去宣布</button>
+      </div>
+    </>
+  );
+}
+
+/** 换了手机或浏览器的人想回来：说书人认出他，指给他原来的座位。 */
+function ClaimPage({ room, g, act, close }) {
+  const confirm = useConfirm();
+  const c = room.claims?.[0];
+  if (!c) return <><Bar title="接回座位" close={close} /><div className="body"><span className="dim">没有人在等。</span></div></>;
+  const give = async s => { if (await confirm({ title: `让他坐回 ${tagOf(g, s.id)}？`, body: '他会看到这个座位的身份和聊天。原来那台手机会变成旁观。', ok: '是他，接回' })) { act(r => takeSeat(r, c.id, s.id)); close(); } };
+  return (
+    <>
+      <Bar icon="seat" title={`${c.name} 想回来`} close={close} />
+      <div className="body"><span style={{ lineHeight: '27px' }}>他换了手机或浏览器。先当面确认是谁，再点他原来的座位。</span>
+        <div className="g2" style={{ gap: 6 }}>{g.seats.map((s, i) => <button key={s.id} className="pl" style={{ minHeight: 52 }} data-testid={`claim-${i + 1}`} onClick={() => give(s)}><span className="gold">{i + 1}</span> {s.name}</button>)}</div></div>
+      <div className="dock last"><button className="btn w" onClick={() => { act(r => { r.claims = r.claims.filter(x => x.id !== c.id); }); close(); }}>不认识，拒绝</button></div>
     </>
   );
 }
@@ -225,6 +274,7 @@ function Day({ g, act, open }) {
       <div className="dock" data-testid="day">
         {hint ? <div className="hrow"><span className="gold grow">{hint.why}{hint.hold ? '。' : '，可以结束这局了。'}</span>{!hint.hold && <button className="btn sm go" data-testid="end-hint" onClick={() => open({ k: 'end' })}>结束</button>}</div>
           : <div className="hrow"><span className="grow"><span className="gold">台上</span> {bl?.id ? `${tagOf(g, bl.id)}，${bl.votes} 票` : bl ? '平票，没有人' : '还没有人'}</span>{!g.executed && !picking && <button className="btn sm" onClick={() => setBy('?')}>代人提名</button>}</div>}
+        {canUndoDawn(g) && !picking && <div className="hrow"><span className="grow">死讯已经显示在大家手机上</span><button className="btn sm" data-testid="dawn-undo" onClick={() => act(undoDawn)}>宣布错了</button></div>}
         <div className="acts">
           <button className={`btn grow ${g.executed ? 'go' : ''}`} data-testid="dusk" onClick={night}><G n="moon" s={3} />{g.executed ? '入夜' : bl?.id ? '不处决' : '不处决，入夜'}</button>
           {bl?.id && !g.executed && <button className="btn red grow" data-testid="execute" onClick={() => open({ k: 'exec' })}>处决 {noOf(g, bl.id)} 号</button>}

@@ -2,13 +2,14 @@
 import { useState } from 'react';
 import G from './glyphs';
 import { isDemon, isEvil, tagOf } from './botcRules';
-import { Ring, Screen, shortName, toneOf } from './parts';
+import { Ring, Screen, shortName, toneOf, useAwake } from './parts';
 import { LogView } from './Refs';
 import Storyteller from './Storyteller';
 import Player from './Player';
 
 export default function Board(props) {
   const { room, myId } = props;
+  useAwake();
   if (room.game.result) return <Result {...props} />;
   return room.hostId === myId ? <Storyteller {...props} /> : <Player {...props} />;
 }

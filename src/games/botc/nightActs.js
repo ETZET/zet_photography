@@ -227,6 +227,25 @@ export function dawnGuess(g) {
   };
 }
 
+const KILLERS = ['po', 'shabaloth', 'zombuul', 'godfather', 'assassin', 'moonchild'];
+const CAUSE = { 祖母: '孙子死了，跟着死', 赌徒: '猜错了角色', 修补匠: '你决定他今晚死', 造谣者: '造谣者说对了', 月之子: '被月之子选中', 普卡: '普卡的毒发作了' };
+/** 天亮前要核对的人：会死的、被攻击但活下来的、要复活的，都带上原因。 */
+export function dawnRows(g) {
+  const rows = [];
+  g.seats.forEach(s => {
+    if (s.dead) { if (s.rem.some(m => markText(m) === '复活')) rows.push({ id: s.id, dead: true, why: '教授让他复活' }); return; }
+    const marks = s.rem.filter(m => markText(m) === '死亡');
+    const why = marks.map(m => (m === '死亡' ? '你标记了死亡' : CAUSE[m.split(':')[0]] || `被${m.split(':')[0]}攻击`));
+    const lives = whyLives(g, s.id).map(w => w.why);
+    if (marks.length) { rows.push({ id: s.id, why: why.join('，'), doubt: guarded(g, [s.id]).length ? lives.join('，') : '' }); return; }
+    const hit = g.chats.filter(m => m.kind === 'wake' && m.night === g.night && m.phase === 'night' && m.answered && !m.expired && KILLERS.includes(m.step) && m.answer?.seats?.includes(s.id)).pop();
+    if (!hit) return;
+    const by = g.seats.find(x => x.role === hit.step), off = by && offOf(g, by);
+    rows.push({ id: s.id, why: `被${ROLE[hit.step].name}攻击，${off ? `但${ROLE[hit.step].name}${off}了` : lives.length ? `但${lives.join('，')}` : '你没有标记死亡'}` });
+  });
+  return rows;
+}
+
 export const REMINDER_GROUPS = g => {
   const inPlay = new Set(g.seats.map(s => s.role));
   return ROLES.filter(r => inPlay.has(r.id) && r.reminders.length)

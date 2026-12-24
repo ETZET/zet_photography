@@ -4,6 +4,7 @@ import RoomGame from '../room/RoomGame';
 import Entry from './Entry';
 import Lobby from './Lobby';
 import Board from './Board';
+import Late from './Late';
 import { MAX_SEATS } from './botcRules';
 import './art';
 
@@ -15,7 +16,8 @@ const SPEC = {
   ownDealFx: true,
   ownChrome: true,
   newRoom: () => ({ config: { picked: [], shift: 1 } }),
-  Entry, Lobby, Board,
+  keepSeat: true, // 玩家中途离开不结束这局，座位留着
+  Entry, Lobby, Board, Late,
 };
 
 export default function BotcGame({ onExit }) {

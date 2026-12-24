@@ -41,8 +41,9 @@ export function startGame(r) {
     if (s.role === 'lunatic') s.shown = demon; // 疯子一开局就要以为自己是恶魔，不能等说书人来改
     return s;
   });
+  r.claims = [];
   r.game = {
-    seats, bluffs: shuffle(goodNotInPlay(seats)).slice(0, 3),
+    id: rid(), seats, bluffs: shuffle(goodNotInPlay(seats)).slice(0, 3),
     night: 1, phase: 'night', done: {}, last: {}, poReady: {}, log: [], chats: [],
     vote: null, noms: { by: [], of: [] }, block: null, executed: false, diedToday: [], lastNight: null, result: null,
   };
@@ -156,7 +157,7 @@ export function canSee(room, myId, ch) {
   return false;
 }
 
-const rid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+export const rid = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 function push(g, msg) {
   g.chats.push({ id: rid(), at: Date.now(), night: g.night, phase: g.phase, ...msg });
@@ -259,6 +260,7 @@ export function snap(g, stepId) {
 export function redoStep(r, stepId) {
   const g = r.game, ids = stepsOf(g).map(s => s.id), from = ids.indexOf(stepId);
   if (g.phase !== 'night' || from < 0) return r;
+  delete g.dawn;
   const later = ids.slice(from), at = later.map(id => g.snaps?.[id]).find(Boolean);
   if (at) {
     g.seats.forEach(s => { s.rem = [...(at.rem[s.id] || [])]; if (at.align[s.id]) s.align = at.align[s.id]; else delete s.align; });
@@ -283,10 +285,36 @@ const DUSK_OFF = new Set(['旅店老板:醉酒', '水手:醉酒', '莽夫:醉酒
 const COURTIER = { '侍臣:醉酒 3': '侍臣:醉酒 2', '侍臣:醉酒 2': '侍臣:醉酒 1', '侍臣:醉酒 1': null };
 
 // ---------------------------------------------------------------- 昼夜
+// 天亮分三步：说书人核对名单（手机还是黑夜）→ 念出来（手机上「天快亮了」）→ 同步到手机（dawn）。
+// g.dawn = { say, fix, died, back }：核对中的名单；fix = 宣布错了，正在更正。
+export function draftDawn(r, patch, guess) {
+  const g = r.game;
+  if (g.phase === 'night') g.dawn = { say: false, fix: false, ...guess, ...g.dawn, ...patch };
+  return r;
+}
+const UNDO_KEYS = ['seats', 'done', 'vote', 'block', 'noms', 'diedToday', 'executed', 'executedId', 'snaps', 'last', 'poReady', 'lastNight'];
+/** 刚宣布完，白天还什么都没发生：可以收回来更正。 */
+export const canUndoDawn = g => g.phase === 'day' && !g.result && !!g.undo && !g.vote && !g.executed && !g.noms.by.length && !g.block && g.undo.after === JSON.stringify(g.seats);
+export function undoDawn(r) {
+  const g = r.game;
+  if (!canUndoDawn(g)) throw new Error('白天已经开始了，改不了。可以点座位单独改');
+  const { before, died, back } = g.undo;
+  UNDO_KEYS.forEach(k => { if (before[k] === undefined) delete g[k]; else g[k] = before[k]; });
+  g.phase = 'night';
+  g.log = g.log.filter(l => l.dawn !== g.night);
+  expireAsksAll(g);
+  delete g.undo;
+  g.dawn = { say: false, fix: true, died, back };
+  return r;
+}
+const expireAsksAll = g => g.chats.forEach(m => { if (asks(m) && !closed(m)) m.expired = true; });
+
 /** 天亮：按说书人确认的名单公布死亡和复活。 */
 export function dawn(r, died, back = []) {
   const g = r.game;
   if (g.phase !== 'night') return r;
+  const before = structuredClone(Object.fromEntries(UNDO_KEYS.map(k => [k, g[k]])));
+  delete g.dawn;
   g.chats.forEach(m => { if (asks(m) && !closed(m)) m.expired = true; });
   g.phase = 'day';
   g.done = {}; g.vote = null; g.block = null; g.executed = false; g.noms = { by: [], of: [] }; g.diedToday = []; g.executedId = null; g.snaps = {};
@@ -296,7 +324,9 @@ export function dawn(r, died, back = []) {
   back.forEach(id => setDead(r, id, false));
   g.diedToday = []; // 夜里死的不算「今天白天」
   const text = [died.length && `昨晚死亡：${died.map(id => tagOf(g, id)).join('、')}`, back.length && `复活：${back.map(id => tagOf(g, id)).join('、')}`].filter(Boolean).join('；');
-  addLog(g, { pub: true, icon: died.length ? 'g:skull' : 'g:sun', t: text || '昨晚没有人死亡' });
+  addLog(g, { pub: true, dawn: g.night, icon: died.length ? 'g:skull' : 'g:sun', t: text || '昨晚没有人死亡' });
+  g.rev = (g.rev || 0) + 1; // 更正后重新宣布，手机要再弹一次
+  g.undo = { before, died, back, after: JSON.stringify(g.seats) };
   return r;
 }
 
@@ -306,6 +336,7 @@ export function dusk(r) {
   if (!g.executed) addLog(g, { pub: true, icon: 'g:heart', t: '没有人被处决' });
   g.chats.forEach(m => { if (asks(m) && !closed(m) && m.role !== 'moonchild') m.expired = true; });
   if (g.minstrel && g.night >= g.minstrel) { unmarkAll(g, '吟游诗人:全员醉酒'); g.minstrel = null; }
+  delete g.undo;
   g.phase = 'night'; g.night += 1; g.goonBy = null; g.snaps = {};
   g.done = {}; g.vote = null; g.block = null; g.lastNight = null;
   g.seats.forEach(s => {
@@ -338,6 +369,7 @@ export function nominate(r, by, nominee) {
   const err = nominateError(g, by, nominee);
   if (err) throw new Error(err);
   if (!seatOf(g, nominee)) throw new Error('没有这个座位');
+  delete g.undo;
   g.noms.by.push(by); g.noms.of.push(nominee);
   g.vote = { by, nominee, yes: [] };
   return r;
@@ -403,10 +435,24 @@ export function execute(r, dies) {
 
 export function finish(r, winner, why) {
   const g = r.game;
+  delete g.undo; delete g.dawn;
   g.vote = null;
   g.chats.forEach(m => { if (asks(m) && !closed(m)) m.expired = true; });
   g.result = { winner, why };
   g.step = 'end';
   addLog(g, { pub: true, icon: winner === 'good' ? 'g:heart' : 'g:evil', t: winner === 'good' ? '善良获胜' : '邪恶获胜', v: why });
+  return r;
+}
+
+// ---------------------------------------------------------------- 换手机接回座位
+/** 手机没电、换了浏览器：用新的身份接回原来的座位。旧手机变成旁观。 */
+export function takeSeat(r, claimId, seatId) {
+  if (!seatOf(r.game, seatId) || !(r.claims || []).some(c => c.id === claimId)) return r;
+  if (r.players.some(p => p.id === claimId)) throw new Error('他已经在房间里了');
+  const swap = x => JSON.parse(JSON.stringify(x).split(seatId).join(claimId));
+  r.game = swap(r.game);
+  r.players = swap(r.players);
+  r.game.chats.forEach(m => { if (m.ch.startsWith('pm:')) m.ch = pmKey(...m.ch.slice(3).split('|')); });
+  r.claims = r.claims.filter(c => c.id !== claimId);
   return r;
 }

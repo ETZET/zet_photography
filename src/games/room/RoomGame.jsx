@@ -37,6 +37,8 @@ function useRoom(code) {
  *         newRoom(): extra room fields, Lobby, Board, useBots, order(room) → seat ids,
  *         Entry?: own create/join page (gets { entry: useEntry(), exit }),
  *         ownChrome?: Lobby / Board draw their own top bar (they get `leave`),
+ *         keepSeat?: a player leaving mid-game keeps the seat and the game goes on (host leaving still ends it),
+ *         Late?: page for someone who joins mid-game and waits for the host to give a seat back (room.claims),
  *         ownHeader?: like ownChrome, but the shell keeps a menu page (`shell.openMenu`)
  *         with the room code, narrator, invite link and leaving,
  *         intro?: shown on the entry page in place of the howTo list }
@@ -100,6 +102,10 @@ function RoomInner({ spec, onExit }) {
   }, [inGame]);
 
   const leave = async () => {
+    if (spec.keepSeat && inGame && room.hostId !== myId) {
+      if (await confirm({ title: '先离开一下？', body: '游戏继续，座位给你留着。用同一个链接就能回来。', ok: '离开', cancel: '继续玩' })) setCode(null);
+      return;
+    }
     const ok = await confirm(inGame
       ? { title: '现在离开，这局就作废', body: '所有人都会回到大厅。', ok: '离开并结束', cancel: '继续玩', tone: 'danger' }
       : { title: '离开房间？', body: '你可以之后用邀请链接重新加入。', ok: '离开' });
@@ -117,6 +123,7 @@ function RoomInner({ spec, onExit }) {
   };
 
   const inRoom = room && me;
+  const late = !!(spec.Late && room && !me && inGame && room.claims?.some(c => c.id === myId));
   const ownHeader = !!(spec.ownHeader && inRoom);
   const [menu, setMenu] = useState(false);
   useEffect(() => {
@@ -131,7 +138,7 @@ function RoomInner({ spec, onExit }) {
 
   return (
     <div>
-      {!ownHeader && !(spec.ownChrome && (inRoom || (spec.Entry && !(code && !loaded) && !loadError))) && <div className="flex items-center justify-between gap-3 mb-3 sm:mb-6">
+      {!ownHeader && !(spec.ownChrome && (inRoom || late || (spec.Entry && !(code && !loaded) && !loadError))) && <div className="flex items-center justify-between gap-3 mb-3 sm:mb-6">
         <button className="px-btn dark sm" onClick={exit}>◀ 游戏厅</button>
         {inRoom && (
           <div className="flex items-center gap-2">
@@ -163,6 +170,8 @@ function RoomInner({ spec, onExit }) {
           )}
           <ConfirmOutlet />
         </PlayersProvider>
+      ) : late ? (
+        <><spec.Late room={room} leave={() => { update(r => { r.claims = (r.claims || []).filter(c => c.id !== myId); return r; }); setCode(null); }} /><ConfirmOutlet /></>
       ) : (
         <Entry spec={spec} myId={myId} initialCode={missingMsg ? null : code} missingMsg={missingMsg} missingCode={missingMsg && !wrongGame ? code : ''} count={room?.players.length} onEnter={setCode} exit={exit} />
       )}
@@ -216,6 +225,10 @@ function useEntry({ spec, myId, initialCode, missingMsg, missingCode, count, onE
       await roomStore.update(c, room => {
         if (kindOf(room) !== spec.id) throw new Error(`这是「${GAME_TITLES[kindOf(room)] || '其他游戏'}」的房间`);
         if (room.players.some(p => p.id === myId)) return room;
+        if (spec.Late && room.phase === 'game' && room.game && !room.game.result) {
+          room.claims = [...(room.claims || []).filter(x => x.id !== myId), { id: myId, name: clampName(name).trim() }].slice(-6);
+          return room;
+        }
         if (room.phase !== 'lobby') throw new Error('这局已经开始了，等房主回到大厅再加入');
         if (room.players.length >= spec.maxPlayers) throw new Error(`房间满了（最多 ${spec.maxPlayers} 人）`);
         room.players.push({ id: myId, name: uniqueName(clampName(name).trim(), room.players), joinedAt: Date.now() });

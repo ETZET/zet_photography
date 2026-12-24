@@ -10,6 +10,35 @@ export const toneOf = role => (isBadTeam(ROLE[role].team) ? 'evil' : 'good');
 const SHORT = { devilsadvocate: '代言人', pacifist: '和平主义' };
 export const shortName = id => SHORT[id] || ROLE[id].name;
 
+/** 夜里手机锁屏就看不到自己被叫醒了：在房间里一直亮着。 */
+export function useAwake() {
+  useEffect(() => {
+    if (!navigator.wakeLock) return undefined;
+    let lock = null, dead = false, asking = false;
+    const get = async () => {
+      if (dead || asking || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
+      asking = true;
+      try { const l = await navigator.wakeLock.request('screen'); if (dead) l.release(); else lock = l; } catch { /* 省电模式会拒绝，下次点屏幕再试 */ }
+      asking = false;
+    };
+    get();
+    document.addEventListener('visibilitychange', get);
+    window.addEventListener('pointerdown', get);
+    return () => { dead = true; document.removeEventListener('visibilitychange', get); window.removeEventListener('pointerdown', get); lock?.release().catch(() => {}); };
+  }, []);
+}
+export const canStayAwake = () => !!navigator.wakeLock;
+
+function Offline() {
+  const [off, setOff] = useState(() => navigator.onLine === false);
+  useEffect(() => {
+    const f = () => setOff(navigator.onLine === false);
+    window.addEventListener('online', f); window.addEventListener('offline', f);
+    return () => { window.removeEventListener('online', f); window.removeEventListener('offline', f); };
+  }, []);
+  return off && <div role="alert" style={{ flex: 'none', padding: '6px 14px', background: '#b92f38', color: '#fff' }}>没有网络，现在看到的可能不是最新的</div>;
+}
+
 /** 全屏手机界面：盖住网站顶栏，桌面上居中。 */
 export function Screen({ tone = '', children, ...rest }) {
   useEffect(() => {
@@ -17,7 +46,7 @@ export function Screen({ tone = '', children, ...rest }) {
     html.classList.add('px-immersive', 'bt-on');
     return () => html.classList.remove('px-immersive', 'bt-on');
   }, []);
-  return <><div className="bt-back" /><div className={`bt ${tone}`} {...rest}>{children}</div></>;
+  return <><div className="bt-back" /><div className={`bt ${tone}`} {...rest}><Offline />{children}</div></>;
 }
 
 export function Bar({ icon, title, back, close, children }) {

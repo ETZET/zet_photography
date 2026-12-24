@@ -4,7 +4,7 @@
 import * as R from '../src/games/botc/botcRules';
 import { ROLES, ROLE, randomPick, ORDER } from '../src/games/botc/roles';
 import { WAKE } from '../src/games/botc/wake';
-import { dawnGuess, finishStep, planStep, sendDemonInfo } from '../src/games/botc/nightActs';
+import { dawnGuess, dawnRows, finishStep, planStep, sendDemonInfo } from '../src/games/botc/nightActs';
 
 let fails = 0, checks = 0;
 const ok = (c, msg) => { checks++; if (!c) { fails++; console.error('FAIL', msg); } };
@@ -289,6 +289,38 @@ for (let k = 0; k < GAMES; k++) {
     if (e) R.finish(r, e.winner, e.why); else R.dusk(r);
   }
   ok(JSON.stringify(r).length < 350_000, 'room fits a DynamoDB row');
+}
+// --- dawn: check → say → sync → take back
+{
+  const r = room(SEVEN), g = r.game;
+  g.night = 2; r.config = null;
+  R.mark(g, 'p5', '珀:死亡'); R.mark(g, 'p1', '祖母:死亡'); R.mark(g, 'p1', '旅店老板:保护');
+  const rows = dawnRows(g);
+  ok(rows.length === 2 && rows.find(x => x.id === 'p5').why === '被珀攻击', 'dawn rows say why');
+  ok(rows.find(x => x.id === 'p1').doubt.includes('保护'), 'a protected victim is flagged');
+  const was = JSON.stringify(g.seats), logs = g.log.length;
+  R.dawn(r, ['p5'], []);
+  ok(seat(r, 5).dead && R.canUndoDawn(r.game), 'can be taken back');
+  R.undoDawn(r);
+  ok(JSON.stringify(r.game.seats) === was && r.game.log.length === logs && r.game.phase === 'night' && r.game.dawn.fix, 'undo restores the night exactly');
+  ok(r.game.dawn.died.join() === 'p5', 'the draft is kept');
+  R.dawn(r, [], []); R.nominate(r, 'p2', 'p3');
+  ok(!R.canUndoDawn(r.game), 'not after a nomination'); throws(() => R.undoDawn(r), 'undo refused');
+}
+// the moonchild dies at dawn: undo withdraws the question on the phone
+{
+  const r = room(['moonchild', 'po', 'godfather', 'fool', 'chambermaid', 'innkeeper', 'courtier']);
+  R.dawn(r, ['p1'], []); ok(R.popupFor(r.game, 'p1'), 'moonchild asked');
+  R.undoDawn(r); ok(!R.popupFor(r.game, 'p1'), 'question withdrawn');
+}
+// --- a new phone takes the seat over
+{
+  const r = room(SEVEN), g = r.game;
+  R.send(r, 'p3', { ch: R.pmKey('p3', 'p5'), text: 'hi' }); R.show(g, 'p3', [{ seats: ['p3'] }]);
+  r.claims = [{ id: 'a-new', name: 'x' }];
+  R.takeSeat(r, 'a-new', 'p3');
+  ok(r.game.seats[2].id === 'a-new' && r.players[3].id === 'a-new' && !r.claims.length, 'seat moved');
+  ok(r.game.chats.some(m => m.ch === R.pmKey('a-new', 'p5')) && R.popupFor(r.game, 'a-new') && !JSON.stringify(r).includes('"p3"'), 'chats follow');
 }
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

@@ -15,7 +15,7 @@ const QUICK = {
 };
 
 const readKey = (code, me, ch) => `botc-read:${code}:${me}:${ch}`;
-const lastRead = (code, me, ch) => { try { return Number(localStorage.getItem(readKey(code, me, ch)) || 0); } catch { return 0; } };
+const lastRead = (code, me, ch) => { try { return localStorage.getItem(readKey(code, me, ch)) || ''; } catch { return ''; } };
 const READ_EVT = 'botc-read';
 // 这些会在手机上弹出来 / 直接显示在魔典上，不算未读
 const quiet = m => ['wake', 'pick', 'info'].includes(m.kind) || (m.kind === 'answer' && m.req === 'wake');
@@ -42,8 +42,8 @@ export function useChannels(room, myId) {
     const mine = isDm ? DM : myId;
     return list.map(c => {
       const msgs = g.chats.filter(m => m.ch === c.ch);
-      const seen = lastRead(room.code, myId, c.ch);
-      return { ...c, last: msgs[msgs.length - 1], unread: msgs.filter(m => m.at > seen && m.from !== mine && !quiet(m)).length };
+      const seen = msgs.findIndex(m => m.id === lastRead(room.code, myId, c.ch)); // 按顺序数，不比时间：每台手机的时钟不一样
+      return { ...c, last: msgs[msgs.length - 1], unread: msgs.filter((m, i) => i > seen && m.from !== mine && !quiet(m)).length };
     });
     // tick：看过之后重新数
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -101,11 +101,12 @@ export function Thread({ room, myId, update, ch, back }) {
   const [as, setAs] = useState(null); // 假密聊里，说书人扮哪个爪牙
   const fake = ch.startsWith('fake:'), secret = ch === 'evil' || fake;
   const end = useRef(null);
+  const lastId = msgs[msgs.length - 1]?.id || '';
   useEffect(() => {
-    try { localStorage.setItem(readKey(room.code, myId, ch), String(Date.now())); } catch { /* ignore */ }
+    try { localStorage.setItem(readKey(room.code, myId, ch), lastId); } catch { /* ignore */ }
     window.dispatchEvent(new Event(READ_EVT));
     end.current?.scrollIntoView({ block: 'end' });
-  }, [msgs.length, room.code, myId, ch]);
+  }, [lastId, room.code, myId, ch]);
   if (!canSee(room, myId, ch)) return null;
   const post = t => update(r => send(r, myId, { ch, text: t, ...(isDm && fake && as ? { as } : {}) }));
   const seat = ch.startsWith('dm:') ? (isDm ? seatOf(g, ch.slice(3)) : null) : ch.startsWith('pm:') ? seatOf(g, ch.slice(3).split('|').find(x => x !== myId)) : null;
