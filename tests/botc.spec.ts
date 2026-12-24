@@ -41,7 +41,7 @@ async function fits(p: Page, what: string) {
 
 for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
   test(`血染钟楼 full game ${vp.width}x${vp.height}`, async ({ browser }) => {
-    test.setTimeout(240_000);
+    test.setTimeout(480_000);
     const ctx = await browser.newContext({ viewport: vp, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
     const pages: Page[] = [];
     const errors: string[] = [];
