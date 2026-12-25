@@ -22,6 +22,7 @@ export function canWakeAt(g, step, holder) {
   if (!holder || !WAKE[wakeRoleOf(holder)]) return false;
   if (!step.fake && fakeOf(holder)) return false; // 他以为自己是别的角色：真角色这一步不叫他，在假身份那一步叫
   const id = step.fake ? step.as : step.id;
+  if (oneShot.has(id) && hasMark(holder, '能力已用')) return false; // 侍臣、教授、刺客用过就不再叫
   if (g.night > 1) return !['gossip', 'tinker', 'moonchild', 'grandmother'].includes(id);
   if (step.fake) return id !== 'godfather';
   if (step.id === 'godfather') return false; // 首夜只看信息
@@ -126,22 +127,30 @@ function fakeInfo(g, holder) {
 /** 不用玩家选的步骤。 */
 function infoActs(g, step, h) {
   if (step.fake) return [{ label: '给他看假信息', main: true, show: true, seat: h.id }, { ...next, label: '不给，下一步' }];
-  if (step.id === 'lunatic') return g.seats.length >= 7 ? [fakeInfo(g, h)] : [{ ...next, label: '他手机上已经是恶魔，下一步' }];
+  if (step.id === 'lunatic') {
+    if (g.seats.length >= 7) return [fakeInfo(g, h)];
+    // 不到 7 人没有恶魔信息，但疯子的能力写着「恶魔知道你是疯子」：首夜单独告诉恶魔
+    if (g.night === 1) return [{ label: '告诉恶魔谁是疯子', main: true, run: r => r.game.seats.filter(isDemon).forEach(s => show(r.game, s.id, [{ label: '疯子是（他以为自己是恶魔）', seats: [h.id] }])) }];
+    return [{ ...next, label: '他手机上已经是恶魔，下一步' }];
+  }
   if (step.id === 'grandmother') {
     if (g.night === 1) return [{ label: '选孙子，给她看', main: true, pick: '祖母:孙子', seat: h.id }];
     const kid = g.seats.find(s => s.rem.includes('祖母:孙子'));
     if (kid && !h.dead && !offOf(g, h) && kid.rem.some(m => DEMON_KILL.has(m)) && !kid.dead) {
-      return [{ label: '孙子死了，祖母也死', main: true, run: r => mark(r.game, h.id, DIE('grandmother')) }];
+      const die = { label: '孙子死了，祖母也死', main: true, run: r => mark(r.game, h.id, DIE('grandmother')) };
+      return guarded(g, [h.id]).length ? [{ ...next, label: '孙子死了，但祖母有保护' }, { ...die, main: false }] : [die];
     }
     return [{ ...next, label: '孙子没事，下一步' }];
   }
   if (step.id === 'godfather') {
     const outs = g.seats.filter(s => teamOf(s) === 'out').map(s => s.role);
-    return [{ label: '给他看外来者', main: true, run: r => show(r.game, h.id, [outs.length ? { label: '在场的外来者', roles: outs } : { text: '这局没有外来者' }]) }];
+    const off = offOf(g, h);
+    return [{ label: '给他看外来者', main: !off, run: r => show(r.game, h.id, [outs.length ? { label: '在场的外来者', roles: outs } : { text: '这局没有外来者' }]) },
+      ...(off ? [{ label: `他${off}了，给假信息`, main: true, show: true, seat: h.id }] : [])];
   }
   if (step.id === 'gossip' && !offOf(g, h)) return [{ ...next, label: '声明是假的' }, { label: '是真的，选谁死', tap: DIE('gossip') }];
   if (offOf(g, h)) return [next];
-  if (step.id === 'tinker') return [{ ...next, label: '他今晚不死' }, { label: '他今晚死', run: r => mark(r.game, h.id, DIE('tinker')) }];
+  if (step.id === 'tinker') return [{ ...next, label: '他今晚不死' }, { label: guarded(g, [h.id]).length ? '他今晚死（但他有保护）' : '他今晚死', run: r => mark(r.game, h.id, DIE('tinker')) }];
   return [next];
 }
 
@@ -161,6 +170,9 @@ function answerActs(g, step, h, a) {
     return [{ ...next, label: '不生效，下一步' }, { label: '给他看假信息', show: true, seat: h.id }];
   }
   const id = step.id;
+  if (a.skip && id === 'lunatic') { // 恶魔每晚都知道疯子选了什么，没选也要说
+    return [{ label: '告诉恶魔他没选人，下一步', main: true, run: r => r.game.seats.filter(isDemon).forEach(s => show(r.game, s.id, [{ label: `疯子（${tagOf(r.game, h.id)}）今晚`, text: '没有选人' }])) }];
+  }
   if (a.skip) return [{ ...next, label: '知道了，下一步' }];
   const ids = a.seats || [];
   const t = seatOf(g, ids[0]);
@@ -176,16 +188,22 @@ function answerActs(g, step, h, a) {
     kill(extra, hit, hit.length ? `只有 ${nos(g, hit)}死` : '有保护，没有人死'), kill(extra, ids, '还是都标记死亡', false),
   ]);
   switch (id) {
-    case 'po': case 'shabaloth': case 'zombuul': case 'godfather': return kills();
+    case 'shabaloth': return [...kills(), { label: '反刍：复活一人', tap: '沙巴洛斯:复活' }]; // 说书人可以把昨晚被吃的人吐回来
+    case 'po': case 'zombuul': case 'godfather': return kills();
     case 'assassin': return [kill(used)];
-    case 'moonchild': return isGood(t) ? (safe.length ? kills() : [{ ...kill(), label: '他是善良的，标记死亡' }]) : [{ ...next, label: '他是邪恶的，下一步' }];
+    case 'moonchild': return (a.good ?? isGood(t)) ? (safe.length ? kills() : [{ ...kill(), label: '他是善良的，标记死亡' }]) : [{ ...next, label: '他是邪恶的，下一步' }];
     case 'pukka': {
       const prev = g.seats.find(s => s.rem.includes('普卡:中毒') && s.id !== t.id);
-      return [{ label: prev ? `${noOf(g, prev.id)} 号死，${noOf(g, t.id)} 号中毒` : '标记中毒，下一步', main: true, run: r => {
+      const again = t.rem.includes('普卡:中毒'); // 连着两晚选同一个人
+      const safe = prev && guarded(g, [prev.id]).length; // 有保护：不死，毒也解了
+      const acts = [{ label: prev ? (safe ? `${noOf(g, prev.id)} 号有保护不死，${noOf(g, t.id)} 号中毒` : `${noOf(g, prev.id)} 号死，${noOf(g, t.id)} 号中毒`) : '标记中毒，下一步', main: true, run: r => {
         unmarkAll(r.game, '普卡:中毒');
-        if (prev) mark(r.game, prev.id, DIE('pukka'));
+        if (prev && !safe) mark(r.game, prev.id, DIE('pukka'));
         mark(r.game, t.id, '普卡:中毒');
       } }];
+      if (safe) acts.push({ label: `还是让 ${noOf(g, prev.id)} 号死`, run: r => { unmarkAll(r.game, '普卡:中毒'); mark(r.game, prev.id, DIE('pukka')); mark(r.game, t.id, '普卡:中毒'); } });
+      if (again) acts.push({ label: `${noOf(g, t.id)} 号昨晚的毒也发作，让他死`, run: r => mark(r.game, t.id, DIE('pukka')) });
+      return acts;
     }
     case 'lunatic': return [{ label: '告诉恶魔，下一步', main: true, run: r => {
       const gg = r.game;
@@ -193,24 +211,29 @@ function answerActs(g, step, h, a) {
       gg.seats.filter(isDemon).forEach(s => show(gg, s.id, [{ label: `疯子（${tagOf(gg, h.id)}）今晚选了`, seats: ids }]));
     } }];
     case 'sailor': return [...new Set([h.id, t.id])].map(x => ({ label: `${noOf(g, x)} 号醉酒`, run: r => { unmarkAll(r.game, '水手:醉酒'); mark(r.game, x, '水手:醉酒'); } }));
-    case 'innkeeper': return ids.map(x => ({ label: `保护，${noOf(g, x)} 号醉酒`, run: r => { ids.forEach(y => mark(r.game, y, '旅店老板:保护')); mark(r.game, x, '旅店老板:醉酒'); } }));
+    // 旅店老板让自己醉酒：两个人的保护都不生效
+    case 'innkeeper': return ids.map(x => ({ label: x === h.id ? '他自己醉酒，保护不生效' : `保护，${noOf(g, x)} 号醉酒`, run: r => { if (x !== h.id) ids.forEach(y => mark(r.game, y, '旅店老板:保护')); mark(r.game, x, '旅店老板:醉酒'); } }));
     case 'exorcist': return [{ label: isDemon(t) ? '是恶魔，他今晚不行动' : '不是恶魔，下一步', main: true, run: r => {
       const gg = r.game;
       unmarkAll(gg, '驱魔人:被选择'); mark(gg, t.id, '驱魔人:被选择');
       if (isDemon(t)) {
         show(gg, t.id, [{ label: '驱魔人选中了你，今晚你不行动', seats: [h.id], roles: ['exorcist'] }]);
         gg.done[t.role] = 'skip';
+        // 普卡不醒，但上一个中毒的人照样死、解毒
+        if (t.role === 'pukka') { const prev = gg.seats.find(s => s.rem.includes('普卡:中毒')); unmarkAll(gg, '普卡:中毒'); if (prev && !guarded(gg, [prev.id]).length) mark(gg, prev.id, DIE('pukka')); }
       }
     } }];
     case 'gambler': {
       const hit = t.role === a.roles[0];
+      if (!hit && guarded(g, [h.id]).length) return [{ ...next, label: '猜错了，但他有保护' }, { label: '还是标记赌徒死亡', run: r => mark(r.game, h.id, DIE('gambler')) }];
       return [{ label: hit ? '猜对了，下一步' : '猜错了，标记赌徒死亡', main: true, run: r => { if (!hit) mark(r.game, h.id, DIE('gambler')); } }];
     }
     case 'courtier': {
       const x = g.seats.find(s => s.role === a.roles[0]);
       return [{ label: x ? `${noOf(g, x.id)} 号醉酒三天` : '不在场，下一步', main: true, run: r => { if (x) mark(r.game, x.id, '侍臣:醉酒 3'); used(r); } }];
     }
-    case 'professor': return [{ label: teamOf(t) === 'town' ? '是镇民，天亮复活' : '不是镇民，下一步', main: true, run: r => { if (teamOf(t) === 'town') mark(r.game, t.id, '教授:复活'); used(r); } }];
+    case 'professor': if (!t.dead && !dying(t)) return [{ label: '他没死，不生效', main: true, run: used }];
+      return [{ label: teamOf(t) === 'town' ? '是镇民，天亮复活' : '不是镇民，下一步', main: true, run: r => { if (teamOf(t) === 'town') mark(r.game, t.id, '教授:复活'); used(r); } }];
     case 'devilsadvocate': return [{ label: '标记免于处决', main: true, run: r => { unmarkAll(r.game, '魔鬼代言人:免于处决'); mark(r.game, t.id, '魔鬼代言人:免于处决'); } }];
     case 'chambermaid': return [0, 1, 2].map(n => ({ label: `告诉她 ${n}`, main: !offOf(g, h) && n === ids.filter(x => wokeTonight(g, x)).length, run: r => { show(r.game, h.id, [{ label: `${nos(g, ids)}里，今晚醒过的有`, text: `${n} 人` }]); addLog(r.game, { icon: 'r:chambermaid', t: `告诉侍女：${n} 人醒过` }); } }));
     default: return [next];

@@ -11,6 +11,7 @@
 // }
 // 频道 ch：'dm:<玩家id>' 玩家↔说书人；'evil' 恶魔阵营（爪牙+恶魔+说书人）；'pm:<a>|<b>' 两个玩家私聊。
 import { ORDER, ROLE, ROLES, STEP_META, counts, nightSteps, shuffle } from './roles';
+import { wakeRoleOf } from './wake';
 
 export const MAX_SEATS = 15;
 export const MIN_SEATS = 5;
@@ -78,7 +79,7 @@ export const isDemon = s => teamOf(s) === 'demon';
 export const inPlayOf = g => new Set(g.seats.map(s => s.role));
 export const goodNotInPlay = seats => {
   const used = new Set(seats.map(s => s.role));
-  return ROLES.filter(x => (x.team === 'town' || x.team === 'out') && !used.has(x.id)).map(x => x.id);
+  return ROLES.filter(x => (x.team === 'town' || x.team === 'out') && x.id !== 'lunatic' && !used.has(x.id)).map(x => x.id); // 疯子当伪装没用
 };
 /** 有假身份的人（疯子以外）：以为自己是 X 的人，在 X 的位置多一步「假」步骤，照常叫醒但不生效。 */
 export const fakeOf = s => (s.shown && s.shown !== s.role && s.role !== 'lunatic' ? s.shown : null);
@@ -263,8 +264,9 @@ export function answerPick(r, myId, reqId, seats, extra = {}) {
       const holder = seatOf(g, myId);
       addLog(g, { icon: `r:${holder.role}`, t: `${ROLE[holder.role].name} ${extra.skip ? '' : '选了 '}${what}` });
     }
-    if (g.phase === 'night' && req.step !== 'lunatic' && !String(req.step).startsWith('as:')) goonHit(g, myId, seats); // 假身份没有能力，不算选中莽夫
-    if (role === 'moonchild' && g.phase === 'day') addLog(g, { pub: true, icon: 'g:point', t: `${tagOf(g, myId)} 公开选了 ${tagOf(g, seats[0])}` });
+    if (role === 'moonchild') req.answer.good = seats[0] ? !isEvil(seatOf(g, seats[0])) : null; // 按选的那一刻的阵营算（莽夫晚上可能换阵营）
+    if (g.phase === 'night' && req.step !== 'lunatic' && role !== 'moonchild' && !String(req.step).startsWith('as:')) goonHit(g, myId, seats); // 假身份、月之子都不算用能力选中莽夫
+    if (role === 'moonchild' && seats[0]) addLog(g, { pub: true, icon: 'g:point', t: `${tagOf(g, myId)} 公开选了 ${tagOf(g, seats[0])}` });
   }
   return send(r, myId, { ch: req.ch, kind: 'answer', req: req.kind, seats, ...extra });
 }
@@ -272,7 +274,7 @@ export function answerPick(r, myId, reqId, seats, extra = {}) {
 /** 莽夫：今晚第一个用能力选他的人醉酒，莽夫变成那个人的阵营。 */
 function goonHit(g, by, seats) {
   const goon = g.seats.find(s => s.role === 'goon' && seats.includes(s.id));
-  if (!goon || goon.id === by || g.goonBy || !works(g, goon)) return;
+  if (!goon || goon.id === by || g.goonBy || !works(g, goon) || fakeOf(goon)) return; // 以为自己是别的角色的莽夫没有能力
   const who = seatOf(g, by), was = isEvil(goon);
   g.goonBy = by;
   goon.align = isEvil(who) ? 'evil' : 'good';
@@ -293,7 +295,10 @@ export function redoStep(r, stepId) {
   if (g.phase !== 'night' || from < 0) return r;
   const later = ids.slice(from), at = later.map(id => g.snaps?.[id]).find(Boolean);
   if (at) {
+    const wasEvil = Object.fromEntries(g.seats.map(s => [s.id, isEvil(s)]));
     g.seats.forEach(s => { s.rem = [...(at.rem[s.id] || [])]; if (at.align[s.id]) s.align = at.align[s.id]; else delete s.align; });
+    // 莽夫的阵营被重做改回去了：之前那张「你换阵营了」不算数，再告诉他一次
+    g.seats.filter(s => s.role === 'goon' && wasEvil[s.id] !== isEvil(s)).forEach(s => show(g, s.id, [{ label: '更正：你现在是', text: isEvil(s) ? '邪恶阵营' : '善良阵营' }]));
     g.last = { ...at.last }; g.poReady = { ...at.poReady }; g.goonBy = at.goonBy;
   }
   g.chats.forEach(m => { if (m.kind === 'wake' && m.night === g.night && m.phase === 'night' && later.includes(m.step)) m.expired = true; });
@@ -360,7 +365,7 @@ export function setDead(r, id, dead) {
   s.ghost = true;
   if (dead) {
     if (g.phase === 'day') g.diedToday.push(id);
-    if (s.role === 'moonchild') wake(r, id, 'moonchild');
+    if (wakeRoleOf(s) === 'moonchild') wake(r, id, 'moonchild'); // 按他以为的角色：真月之子有假身份时不弹（会暴露），以为自己是月之子的才弹
   }
   return r;
 }

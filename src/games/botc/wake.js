@@ -8,7 +8,8 @@ export const WAKE = {
   innkeeper: { prompt: '选择两名玩家：他们今晚不会死亡', seats: 2, who: 'any' },
   gambler: { prompt: '选择一名玩家，并猜他的角色', seats: 1, who: 'any', role: 1 },
   courtier: { prompt: '选择一个角色：在场的话会醉酒三天三夜', seats: 0, role: 1, skip: '今晚不用' },
-  professor: { prompt: '选择一名死亡玩家：是镇民就复活', seats: 1, who: 'dead', skip: '今晚不用' },
+  // 今晚刚死的人天亮才公布，手机上不能先把他们标出来（会泄露），所以谁都能点，说书人判断
+  professor: { prompt: '选择一名死亡玩家（今晚刚死的也算）：是镇民就复活', seats: 1, who: 'any', skip: '今晚不用' },
   godfather: { prompt: '今天有外来者死亡：选择一名玩家，他死亡', seats: 1, who: 'any' },
   devilsadvocate: { prompt: '选择一名存活玩家（不能和昨晚相同）：明天他被处决不会死', seats: 1, who: 'alive' },
   assassin: { prompt: '选择一名玩家：他死亡，任何保护都无效', seats: 1, who: 'any', skip: '今晚不用' },
