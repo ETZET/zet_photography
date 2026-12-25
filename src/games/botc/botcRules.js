@@ -10,7 +10,7 @@
 //   diedToday: [], lastNight: { died: [], back: [] } | null, result: { winner, why } | null, step?: 'end',
 // }
 // 频道 ch：'dm:<玩家id>' 玩家↔说书人；'evil' 恶魔阵营（爪牙+恶魔+说书人）；'pm:<a>|<b>' 两个玩家私聊。
-import { ROLE, ROLES, STEP_META, counts, nightSteps, shuffle } from './roles';
+import { ROLE, STEP_META, counts, nightSteps, rolesOf, scriptOfRole, shuffle } from './roles';
 
 export const MAX_SEATS = 15;
 export const MIN_SEATS = 5;
@@ -36,14 +36,20 @@ export function startGame(r) {
   if (err) throw new Error(err);
   const roles = shuffle(picked);
   const demon = picked.find(id => ROLE[id].team === 'demon');
+  const script = scriptOfRole(demon);
   const seats = ps.map((p, i) => {
     const s = { id: p.id, name: p.name, role: roles[i], dead: false, ghost: true, rem: [] };
     if (s.role === 'lunatic') s.shown = demon; // 疯子一开局就要以为自己是恶魔，不能等说书人来改
     return s;
   });
+  // 酒鬼以为自己是一个不在场的镇民
+  const drunk = seats.find(s => s.role === 'drunk');
+  if (drunk) drunk.shown = shuffle(rolesOf(script).filter(x => x.team === 'town' && !picked.includes(x.id)))[0].id;
+  // 占卜师的干扰项：一名善良玩家
+  if (picked.includes('fortuneteller')) shuffle(seats.filter(s => !isEvilSeat(s)))[0].rem.push('占卜师:干扰项');
   r.claims = [];
   r.game = {
-    id: rid(), seats, bluffs: shuffle(goodNotInPlay(seats)).slice(0, 3),
+    id: rid(), script, seats, bluffs: shuffle(goodNotInPlay(seats)).slice(0, 3),
     night: 1, phase: 'night', done: {}, last: {}, poReady: {}, log: [], chats: [],
     vote: null, noms: { by: [], of: [] }, block: null, executed: false, diedToday: [], lastNight: null, result: null,
   };
@@ -62,11 +68,17 @@ export const isEvilSeat = s => ['minion', 'demon'].includes(teamOf(s));
 export const isEvil = s => (s.align ? s.align === 'evil' : isEvilSeat(s));
 export const isDemon = s => teamOf(s) === 'demon';
 export const inPlayOf = g => new Set(g.seats.map(s => s.role));
+/** 可以拿来伪装的善良角色。酒鬼以为的角色和「酒鬼」本身都不给。 */
 export const goodNotInPlay = seats => {
-  const used = new Set(seats.map(s => s.role));
-  return ROLES.filter(x => (x.team === 'town' || x.team === 'out') && !used.has(x.id)).map(x => x.id);
+  const used = new Set([...seats.flatMap(s => [s.role, s.shown]), 'drunk']);
+  return rolesOf(scriptOfRole(seats[0]?.role)).filter(x => (x.team === 'town' || x.team === 'out') && !used.has(x.id)).map(x => x.id);
 };
-export const stepsOf = g => nightSteps(g.night === 1, inPlayOf(g), g.seats.length);
+export const scriptOf = g => g.script || 'bmr';
+export const stepsOf = g => {
+  const act = new Set(g.seats.flatMap(s => (s.role === 'drunk' ? [s.shown] : [s.role]))); // 酒鬼照他以为的角色叫醒
+  if (g.heir) act.add('scarletwoman'); else act.delete('scarletwoman'); // 接班了才需要告诉她
+  return nightSteps(g.night === 1, act, g.seats.length, scriptOf(g));
+};
 export const curStep = g => stepsOf(g).find(s => !g.done[s.id]) || null;
 /** 标记存成「角色:标记」，显示时只要后半截。 */
 export const markText = m => m.slice(m.indexOf(':') + 1);
@@ -77,6 +89,7 @@ export const trulyDead = s => s.dead && !fakeDead(s);
 
 /** 能力是不是失效了：'醉酒' | '中毒' | ''。 */
 export function offOf(g, s) {
+  if (s.role === 'drunk') return '醉酒';
   if (s.role !== 'minstrel' && g.seats.some(x => x.rem.includes('吟游诗人:全员醉酒'))) return '醉酒';
   if (s.rem.some(m => markText(m).startsWith('中毒'))) return '中毒';
   return s.rem.some(m => markText(m).startsWith('醉酒')) ? '醉酒' : '';
@@ -101,6 +114,7 @@ export function whyLives(g, id, exec = false) {
   if (s.role === 'sailor' && !offOf(g, s)) add('水手不会死亡');
   if (s.role === 'fool' && !offOf(g, s) && !hasMark(s, '能力已用')) add('弄臣第一次不会死');
   if (teaSafe(g, id) || hasMark(s, '不会死亡')) add('茶艺师保护着他');
+  if (!exec && s.role === 'soldier' && !offOf(g, s)) add('士兵不会被恶魔杀死');
   if (!exec && hasMark(s, '保护')) add('今晚有保护');
   if (exec && hasMark(s, '免于处决')) add('魔鬼代言人让他免于处决');
   if (exec && !isEvil(s) && g.seats.some(x => x.role === 'pacifist' && works(g, x))) add('和平主义者在场，由你决定', false);
@@ -123,11 +137,14 @@ export function nominateError(g, by, nominee) {
   if (g.phase !== 'day') return '白天才能提名';
   if (g.executed) return '今天已经处决过了';
   if (g.vote) return '正在投票';
+  if (g.shot) return '有人开枪了，等说书人宣布结果';
   if (me.dead) return '死人不能提名';
   if (g.noms.by.includes(by)) return '今天已经提名过了';
   if (nominee && g.noms.of.includes(nominee)) return '他今天已经被提名过了';
   return '';
 }
+
+const mayorReady = g => aliveCount(g) === 3 && g.seats.some(s => s.role === 'mayor' && !isEvil(s) && works(g, s));
 
 /** 提示说书人可以结束这局了。 */
 export function endHint(g) {
@@ -139,8 +156,11 @@ export function endHint(g) {
     if (g.phase === 'day') return { hold: true, why: '主谋的最后一天：谁被处决，谁的阵营输；没人被处决，善良赢' };
     return { winner: 'good', why: '主谋的最后一天，没有人被处决' };
   }
+  if (g.saint) return { winner: 'evil', why: '圣徒被处决了' };
+  if (g.mayorWin) return { winner: 'good', why: '只剩 3 人，没有人被处决，镇长获胜' };
   if (demons.length && demons.every(trulyDead)) return { winner: 'good', why: '恶魔死了' };
   if (g.seats.filter(s => !trulyDead(s)).length <= 2) return { winner: 'evil', why: '只剩两人活着' };
+  if (g.phase === 'day' && !g.executed && mayorReady(g)) return { hold: true, why: '只剩 3 人：今天没有人被处决的话，镇长让善良获胜' };
   return null;
 }
 
@@ -254,7 +274,8 @@ function goonHit(g, by, seats) {
 /** 记下这一步之前的标记和阵营。 */
 export function snap(g, stepId) {
   g.snaps ??= {};
-  g.snaps[stepId] ??= { rem: Object.fromEntries(g.seats.map(s => [s.id, [...s.rem]])), align: Object.fromEntries(g.seats.filter(s => s.align).map(s => [s.id, s.align])), last: { ...g.last }, poReady: { ...g.poReady }, goonBy: g.goonBy || null };
+  g.snaps[stepId] ??= { rem: Object.fromEntries(g.seats.map(s => [s.id, [...s.rem]])), align: Object.fromEntries(g.seats.filter(s => s.align).map(s => [s.id, s.align])), last: { ...g.last }, poReady: { ...g.poReady }, goonBy: g.goonBy || null,
+    role: Object.fromEntries(g.seats.map(s => [s.id, [s.role, s.shown || null]])), heir: g.heir || null };
 }
 /** 回到这一步：它和后面步骤放的标记都撤掉，重新来。玩家已经看过的信息收不回来。 */
 export function redoStep(r, stepId) {
@@ -265,6 +286,7 @@ export function redoStep(r, stepId) {
   if (at) {
     g.seats.forEach(s => { s.rem = [...(at.rem[s.id] || [])]; if (at.align[s.id]) s.align = at.align[s.id]; else delete s.align; });
     g.last = { ...at.last }; g.poReady = { ...at.poReady }; g.goonBy = at.goonBy;
+    if (at.role) { g.seats.forEach(s => { const [role, shown] = at.role[s.id] || [s.role, s.shown]; s.role = role; if (shown) s.shown = shown; else delete s.shown; }); g.heir = at.heir; }
   }
   g.chats.forEach(m => { if (m.kind === 'wake' && m.night === g.night && m.phase === 'night' && later.includes(m.step)) m.expired = true; });
   later.forEach(id => { delete g.done[id]; if (g.snaps) delete g.snaps[id]; });
@@ -280,8 +302,8 @@ export function unmarkAll(g, m) { g.seats.forEach(s => { s.rem = s.rem.filter(x 
 export const hasMark = (s, text) => s.rem.some(m => markText(m) === text);
 
 // 天亮拿掉的标记 / 入夜拿掉的标记
-const DAWN_OFF = new Set(['死亡', '复活', '攻击 1', '攻击 2', '攻击 3', '今天外来者死亡', '今天无人死亡', '3 次攻击', '旅店老板:保护']);
-const DUSK_OFF = new Set(['旅店老板:醉酒', '水手:醉酒', '莽夫:醉酒', '魔鬼代言人:免于处决']);
+const DAWN_OFF = new Set(['死亡', '复活', '攻击 1', '攻击 2', '攻击 3', '今天外来者死亡', '今天无人死亡', '3 次攻击', '旅店老板:保护', '僧侣:保护']);
+const DUSK_OFF = new Set(['旅店老板:醉酒', '水手:醉酒', '莽夫:醉酒', '魔鬼代言人:免于处决', '投毒者:中毒', '管家:主人']);
 const COURTIER = { '侍臣:醉酒 3': '侍臣:醉酒 2', '侍臣:醉酒 2': '侍臣:醉酒 1', '侍臣:醉酒 1': null };
 
 // ---------------------------------------------------------------- 昼夜
@@ -292,7 +314,7 @@ export function draftDawn(r, patch, guess) {
   if (g.phase === 'night') g.dawn = { say: false, fix: false, ...guess, ...g.dawn, ...patch };
   return r;
 }
-const UNDO_KEYS = ['seats', 'done', 'vote', 'block', 'noms', 'diedToday', 'executed', 'executedId', 'snaps', 'last', 'poReady', 'lastNight'];
+const UNDO_KEYS = ['seats', 'done', 'vote', 'block', 'noms', 'diedToday', 'executed', 'executedId', 'snaps', 'last', 'poReady', 'lastNight', 'heir', 'shot'];
 /** 刚宣布完，白天还什么都没发生：可以收回来更正。 */
 export const canUndoDawn = g => g.phase === 'day' && !g.result && !!g.undo && !g.vote && !g.executed && !g.noms.by.length && !g.block && g.undo.after === JSON.stringify(g.seats);
 export function undoDawn(r) {
@@ -336,13 +358,43 @@ export function dusk(r) {
   if (!g.executed) addLog(g, { pub: true, icon: 'g:heart', t: '没有人被处决' });
   g.chats.forEach(m => { if (asks(m) && !closed(m) && m.role !== 'moonchild') m.expired = true; });
   if (g.minstrel && g.night >= g.minstrel) { unmarkAll(g, '吟游诗人:全员醉酒'); g.minstrel = null; }
-  delete g.undo; delete g.voteUndo;
+  if (!g.executed && mayorReady(g)) g.mayorWin = true;
+  delete g.undo; delete g.voteUndo; delete g.shot;
   g.phase = 'night'; g.night += 1; g.goonBy = null; g.snaps = {};
   g.done = {}; g.vote = null; g.block = null; g.lastNight = null;
   g.seats.forEach(s => {
     s.rem = s.rem.filter(m => !DUSK_OFF.has(m)).map(m => (m in COURTIER ? COURTIER[m] : m)).filter(Boolean);
   });
   return r;
+}
+
+/** 恶魔（马上要）死了：还有 5 人以上活着的话，红唇女郎接班。返回她的座位。 */
+export const heirOf = (g, demon) => (isDemon(demon) && aliveCount(g) >= 5 ? g.seats.find(s => s.role === 'scarletwoman' && s.id !== demon.id && works(g, s)) || null : null);
+function takeOver(r, s) {
+  const g = r.game;
+  if (g.seats.some(x => x.id !== s.id && isDemon(x) && !x.dead)) return; // 小恶魔夜里已经传给别人了
+  const h = heirOf(g, s);
+  if (!h) return;
+  h.role = s.role;
+  h.shown = 'scarletwoman'; // 夜里正式告诉她之前，手机上还是红唇女郎
+  g.heir = h.id;
+  addLog(g, { icon: 'r:scarletwoman', t: `${tagOf(g, h.id)} 接班，变成${ROLE[s.role].name}`, sub: '今晚会告诉她' });
+}
+/** 告诉红唇女郎她现在是恶魔。 */
+export function tellHeir(r) {
+  const g = r.game, h = seatOf(g, g.heir);
+  if (h) { delete h.shown; show(g, h.id, [{ label: '恶魔死了。你现在是', roles: [h.role] }]); }
+  g.heir = null;
+}
+/** 小恶魔选了自己：他今晚死，这名爪牙变成小恶魔。 */
+export function passImp(r, fromId, toId) {
+  const g = r.game, to = seatOf(g, toId);
+  mark(g, fromId, '小恶魔:死亡');
+  if (to.role === 'poisoner') unmarkAll(g, '投毒者:中毒');
+  to.role = 'imp';
+  delete to.shown;
+  show(g, toId, [{ label: '小恶魔把位置传给了你。你现在是', roles: ['imp'] }]);
+  addLog(g, { icon: 'r:imp', t: `${tagOf(g, fromId)} 选了自己，${tagOf(g, toId)} 变成小恶魔` });
 }
 
 /** 立刻改变生死，所有人都看得到。夜里请用标记，天亮再公布。 */
@@ -353,11 +405,13 @@ export function setDead(r, id, dead) {
   if (s.dead === dead) { if (dead) s.rem = s.rem.filter(m => m !== FAKE); return r; } // 假死的僵怖再死一次才是真的
   if (dead && s.role === 'zombuul' && !offOf(g, s)) s.rem.push(FAKE);
   if (!dead) s.rem = s.rem.filter(m => m !== FAKE);
+  if (dead) takeOver(r, s);
   s.dead = dead;
   s.ghost = true;
   if (dead) {
     if (g.phase === 'day') g.diedToday.push(id);
     if (s.role === 'moonchild') wake(r, id, 'moonchild');
+    if (s.role === 'poisoner') unmarkAll(g, '投毒者:中毒'); // 投毒者死了，毒就没了
   }
   return r;
 }
@@ -373,6 +427,13 @@ export function nominate(r, by, nominee) {
   g.noms.by.push(by); g.noms.of.push(nominee);
   delete g.voteUndo;
   g.vote = { by, nominee, yes: [] };
+  const v = seatOf(g, nominee);
+  if (v.role === 'virgin' && !v.dead && !hasMark(v, '能力已用')) {
+    const who = seatOf(g, by);
+    // 第一次被提名就用掉了，不管有没有生效。hit：说书人那边会提示处决提名人；间谍可以当成镇民
+    g.vote.virgin = offOf(g, v) ? 'off' : teamOf(who) === 'town' ? 'hit' : who.role === 'spy' ? 'spy' : 'no';
+    mark(g, nominee, '贞洁者:能力已用');
+  }
   return r;
 }
 
@@ -407,6 +468,7 @@ export function cancelVote(r) {
   const { by, nominee } = g.vote;
   g.noms.by = g.noms.by.filter(x => x !== by);
   g.noms.of = g.noms.of.filter(x => x !== nominee);
+  if (g.vote.virgin) seatOf(g, nominee).rem = seatOf(g, nominee).rem.filter(m => m !== '贞洁者:能力已用');
   g.vote = null;
   return r;
 }
@@ -429,6 +491,59 @@ export function closeVote(r) {
   return r;
 }
 
+/** 贞洁者生效：提名她的镇民立刻被处决，今天的提名结束。 */
+export function virginStrike(r) {
+  const g = r.game, v = g.vote;
+  if (!v || !['hit', 'spy'].includes(v.virgin)) return r;
+  g.vote = null;
+  g.block = { id: v.by, votes: 0 };
+  addLog(g, { pub: true, icon: 'g:scale', t: `${tagOf(g, v.by)} 提名 ${tagOf(g, v.nominee)}`, v: '提名人被处决' });
+  return execute(r, true);
+}
+
+// ---------------------------------------------------------------- 猎手
+// 谁都可以喊自己是猎手开一枪（不然按钮本身就暴露身份），有没有用由说书人宣布。
+export function shootError(g, by) {
+  const me = seatOf(g, by);
+  if (scriptOf(g) !== 'tb' || !me) return '这局没有猎手';
+  if (g.phase !== 'day' || g.result) return '白天才能开枪';
+  if (me.dead) return '死人不能开枪';
+  if (g.vote) return '正在投票';
+  if (g.shot) return '已经有人在开枪';
+  if (g.shots?.includes(by)) return '你已经开过枪了';
+  return '';
+}
+export function shoot(r, by, at) {
+  const g = r.game, err = shootError(g, by);
+  if (err) throw new Error(err);
+  if (!seatOf(g, at)) throw new Error('没有这个座位');
+  delete g.undo; delete g.voteUndo;
+  g.shots = [...(g.shots || []), by];
+  g.shot = { by, at };
+  return r;
+}
+/** 这一枪按规则会不会打死人。maybe：说书人可以决定打死（陌客）。 */
+export function shotPlan(g) {
+  const { by, at } = g.shot, s = seatOf(g, by), t = seatOf(g, at);
+  if (s.role !== 'slayer') return { hit: false, why: `他其实是${ROLE[s.role].name}，没有用` };
+  if (hasMark(s, '能力已用')) return { hit: false, why: '猎手的能力已经用过了' };
+  if (offOf(g, s)) return { hit: false, why: `猎手${offOf(g, s)}了，没有用` };
+  if (t.dead) return { hit: false, why: '他已经死了' };
+  if (isDemon(t)) return { hit: true, why: '他是恶魔' };
+  if (t.role === 'recluse') return { hit: false, maybe: true, why: '陌客可以被当成恶魔，由你决定' };
+  return { hit: false, why: '他不是恶魔' };
+}
+export function endShot(r, dies) {
+  const g = r.game;
+  if (!g.shot) return r;
+  const { by, at } = g.shot;
+  delete g.shot;
+  if (seatOf(g, by).role === 'slayer') mark(g, by, '猎手:能力已用');
+  if (dies) setDead(r, at, true);
+  addLog(g, { pub: true, icon: 'g:point', t: `${tagOf(g, by)} 说自己是猎手，射向 ${tagOf(g, at)}`, v: dies ? '死亡' : '没有事发生' });
+  return r;
+}
+
 /** 处决台上的人。dies = false：处决了但没有死（魔鬼代言人、弄臣、和平主义者…）。 */
 export function execute(r, dies) {
   const g = r.game;
@@ -441,6 +556,7 @@ export function execute(r, dies) {
   g.executedId = id;
   if (dies) {
     const before = trulyDead(s);
+    if (s.role === 'saint' && works(g, s)) g.saint = true;
     setDead(r, id, true);
     if (!before && trulyDead(s)) {
       if (isDemon(s) && mastermind && !g.mm) g.mm = g.night + 1;
@@ -453,7 +569,7 @@ export function execute(r, dies) {
 
 export function finish(r, winner, why) {
   const g = r.game;
-  delete g.undo; delete g.dawn; delete g.voteUndo;
+  delete g.undo; delete g.dawn; delete g.voteUndo; delete g.shot;
   g.vote = null;
   g.chats.forEach(m => { if (asks(m) && !closed(m)) m.expired = true; });
   g.result = { winner, why };

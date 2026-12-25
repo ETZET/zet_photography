@@ -4,7 +4,7 @@ import G from './glyphs';
 import { roomLink } from '../../route';
 import { useConfirm } from '../avalon/ui';
 import { hostSwap } from '../room/seats';
-import { ROLES, ROLE, TEAMS, SETUP, counts, randomPick } from './roles';
+import { ROLE, SCRIPTS, TEAMS, SETUP, counts, randomPick, rolesOf } from './roles';
 import { RoleIcon } from './icons';
 import { MIN_SEATS, MAX_SEATS, seatPlayers, checkPicked, startGame } from './botcRules';
 import { Bar, More, Ring, RoleCell, Screen, Stat, isBadTeam } from './parts';
@@ -19,7 +19,7 @@ export default function Lobby(props) {
 function Waiting({ room, myId, leave }) {
   const [book, setBook] = useState(false);
   const ps = seatPlayers(room), n = ps.length, me = ps.findIndex(p => p.id === myId);
-  if (book) return <Screen tone="night"><RoleBook back={() => setBook(false)} /></Screen>;
+  if (book) return <Screen tone="night"><RoleBook script={room.config?.script} back={() => setBook(false)} /></Screen>;
   const side = d => { const i = (me + d + n) % n; return `${i + 1} ${ps[i].name}`; };
   return (
     <Screen tone="night" data-testid="waiting">
@@ -38,7 +38,8 @@ function Waiting({ room, myId, leave }) {
 function Host({ room, update, busy, leave }) {
   const confirm = useConfirm();
   const ps = seatPlayers(room), n = ps.length;
-  const { picked = [], shift = 1, count } = room.config || {};
+  const { picked = [], shift = 1, count, script = 'bmr' } = room.config || {};
+  const ROLES = rolesOf(script);
   // 说书人可以先定人数、排好阵容，再等人进来；没定就跟着实际人数走
   const size = count || Math.max(MIN_SEATS, Math.min(MAX_SEATS, n));
   const [plan, setPlan] = useState(!!count || picked.length > 0);
@@ -82,6 +83,7 @@ function Host({ room, update, busy, leave }) {
       <Bar title={<>房间 <span className="gold" data-testid="room-code">{room.code}</span></>}>{invite}<More onClick={leave} /></Bar>
       <div className="body">
         {seatHint}{n > 0 && seats}
+        <div className="g2" style={{ gap: 6 }}>{Object.values(SCRIPTS).map(x => <button key={x.id} className={`seg ${script === x.id ? 'on' : ''}`} aria-pressed={script === x.id} data-testid={`script-${x.id}`} style={{ minHeight: 56, lineHeight: '22px' }} onClick={() => x.id !== script && (setInfo(null), setCfg({ script: x.id, picked: [], shift: 1 }))}>{x.name}<br /><span style={{ opacity: 0.8 }}>{x.hint}</span></button>)}</div>
         <div className="hrow" style={{ padding: '6px 6px 6px 12px', background: '#221a3c' }}>
           <span className="grow" style={{ lineHeight: '25px' }}>按几个人排<br /><span className={n > size ? 'gold' : 'dim'}>{n > size ? `来了 ${n} 人` : n < size ? `还差 ${size - n} 人` : '人齐了'}</span></span>
           {count && n >= MIN_SEATS && n <= MAX_SEATS && n !== size && <button className="btn sm go" data-testid="count-fit" onClick={() => setCfg({ count: null })}>改成 {n} 人</button>}
@@ -90,6 +92,7 @@ function Host({ room, update, busy, leave }) {
           <button className="btn sm" aria-label="多一个人" data-testid="count-more" disabled={size >= MAX_SEATS} onClick={() => step(1)}>+</button>
         </div>
         {flex && <div className="hrow" style={{ padding: '6px 6px 6px 12px', background: '#4a3a12' }}><RoleIcon id="godfather" scale={1.5} /><span className="grow">教父：外来者 {want[1] - base[1] > 0 ? '+1' : '−1'}</span>{base[1] > 0 ? <button className="btn sm" onClick={() => setCfg({ shift: -shift })}><G n="swap" />换</button> : <span className="dim">这个人数只能 +1</span>}</div>}
+        {picked.includes('baron') && <div className="hrow" style={{ padding: '6px 12px', background: '#4a3a12' }}><RoleIcon id="baron" scale={1.5} /><span>男爵：外来者 +2，镇民 −2</span></div>}
         {TEAM_ORDER.map((t, i) => <div key={t}>
           <div className="hrow" style={{ marginBottom: 6 }}><span className={`grow ${isBadTeam(t) ? 'evil' : 'good'}`}>{TEAMS[t].label}</span><span style={{ color: have[i] === want[i] ? '#8fe084' : '#f5c542' }}>{have[i]} / {want[i]}</span></div>
           <div className="g4">{ROLES.filter(r => r.team === t).map(r => <RoleCell key={r.id} id={r.id} tick on={picked.includes(r.id)} off={!picked.includes(r.id)} onClick={() => toggle(r.id)} />)}</div>
@@ -98,7 +101,7 @@ function Host({ room, update, busy, leave }) {
       <div className="dock last">
         <div className="peek">{info ? <><span className={isBadTeam(ROLE[info].team) ? 'evil' : 'good'}>{ROLE[info].name}</span> {ROLE[info].ability}</> : <span className="dim">点角色选上或拿掉，能力会显示在这里</span>}</div>
         <div className="g4" style={{ textAlign: 'center' }}>{TEAM_ORDER.map((t, i) => <div key={t} style={{ lineHeight: 1.25 }}><div className={isBadTeam(t) ? 'evil' : 'good'}>{TEAMS[t].label}</div><div className="s24" style={{ color: have[i] === want[i] ? '#8fe084' : '#f5c542' }}>{have[i]} / {want[i]}</div></div>)}</div>
-        <div className="acts"><button className="btn" data-testid="random" onClick={() => { const p = randomPick(size); setInfo(null); setCfg({ picked: p.roles, shift: p.shift }); }}><G n="dice" s={3} />随机</button><button className="btn go grow" data-testid="start" disabled={!!err || busy} onClick={() => update(r => startGame(r))}>{err || '发身份，开局'}</button></div>
+        <div className="acts"><button className="btn" data-testid="random" onClick={() => { const p = randomPick(size, script); setInfo(null); setCfg({ picked: p.roles, shift: p.shift }); }}><G n="dice" s={3} />随机</button><button className="btn go grow" data-testid="start" disabled={!!err || busy} onClick={() => update(r => startGame(r))}>{err || '发身份，开局'}</button></div>
       </div>
     </Screen>
   );

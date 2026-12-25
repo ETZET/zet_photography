@@ -1,9 +1,9 @@
 // 聊天：玩家↔说书人、玩家↔玩家私聊、恶魔阵营（玩家那边叫「密聊」，免得列表被旁边的人瞄到就暴露身份）。
 import { Fragment, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import G from './glyphs';
-import { ROLE, ROLES } from './roles';
+import { ROLE, rolesOf } from './roles';
 import { RoleIcon } from './icons';
-import { DM, askSeats, canSee, inPlayOf, isEvil, isEvilSeat, mark, noOf, pmKey, seatOf, send, show, tagOf, unmarkAll } from './botcRules';
+import { DM, askSeats, canSee, inPlayOf, isEvil, isEvilSeat, mark, noOf, pmKey, seatOf, send, show, tagOf, unmarkAll, scriptOf } from './botcRules';
 import { Bar, RoleCell, isBadTeam, toneOf } from './parts';
 import { InfoLines, answerText } from './Refs';
 
@@ -165,7 +165,8 @@ function Bubble({ m, g, mine, isDm }) {
  * 给一个玩家看「谁 / 什么角色」。
  * tag：发完给选中的人放这个标记（祖母的孙子），只能选一个人，角色自动带上。
  */
-export function ShowPicker({ g, seatId, update, close, tag, done }) {
+export function ShowPicker({ g, seatId, update, close, tag, done, say }) {
+  const ROLES = rolesOf(scriptOf(g));
   const [seats, setSeats] = useState([]);
   const [roles, setRoles] = useState([]);
   const flip = (a, x) => (a.includes(x) ? a.filter(y => y !== x) : [...a, x]);
@@ -178,7 +179,7 @@ export function ShowPicker({ g, seatId, update, close, tag, done }) {
   const text = [seats.map(id => tagOf(g, id)).join('、'), roles.map(id => ROLE[id].name).join('、')].filter(Boolean).join(' · ');
   const go = () => {
     update(r => {
-      show(r.game, seatId, [{ label: tag ? '你的孙子是' : undefined, seats, roles }]);
+      show(r.game, seatId, [{ label: tag ? '你的孙子是' : say, seats, roles }]);
       if (tag) { unmarkAll(r.game, tag); mark(r.game, seats[0], tag); }
       done?.(r);
       return r;

@@ -2,14 +2,14 @@
 import { useEffect, useState } from 'react';
 import G from './glyphs';
 import { useConfirm } from '../avalon/ui';
-import { GENERIC_REMINDERS, ROLE, ROLES, TEAMS, shuffle } from './roles';
+import { GENERIC_REMINDERS, ROLE, TEAMS, rolesOf, shuffle } from './roles';
 import { RoleIcon } from './icons';
 import { WAKE, wakeRoleOf } from './wake';
 import {
-  aliveCount, canReopenVote, canUndoDawn, canVote, cancelVote, closeVote, curStep, dawn, draftDawn, dusk, endHint, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
-  noOf, nominate, nominateError, raiseHand, reopenVote, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, takeSeat, teamOf, threshold, undoDawn, votesNeeded, wake,
+  aliveCount, canReopenVote, canUndoDawn, canVote, cancelVote, closeVote, curStep, dawn, draftDawn, dusk, endHint, endShot, offOf, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
+  noOf, nominate, nominateError, raiseHand, reopenVote, redoStep, scriptOf, seatOf, shotPlan, trulyDead, whyLives, setDead, stepsOf, tagOf, takeSeat, teamOf, threshold, undoDawn, virginStrike, votesNeeded, wake,
 } from './botcRules';
-import { REMINDER_GROUPS, dawnGuess, dawnRows, finishStep, guarded, holderOf, planStep, sendDemonInfo, skipHint } from './nightActs';
+import { REMINDER_GROUPS, TELLS, dawnGuess, dawnRows, finishStep, guarded, holderOf, planStep, sendDemonInfo, skipHint } from './nightActs';
 import { Bar, More, Nav, Ring, RoleGroups, Screen, Stat, shortName, toneOf } from './parts';
 import { ChatList, ShowPicker, Thread, useChannels } from './Chat';
 import { LogView, RoleBook, answerText } from './Refs';
@@ -36,7 +36,7 @@ export default function Storyteller({ room, myId, update, leave, busy }) {
       {over ? <Overlay key={`${over.k}${over.id || ''}`} over={over} {...ctx} /> : ch ? <Thread room={room} myId={myId} update={update} ch={ch} back={() => setCh(null)} /> : <>
         {tab === 'grim' && (g.phase === 'night' ? <Night {...ctx} /> : <Day {...ctx} />)}
         {tab === 'chat' && <ChatList room={room} myId={myId} chans={chans} open={setCh} />}
-        {tab === 'roles' && <RoleBook seats={g.seats} />}
+        {tab === 'roles' && <RoleBook seats={g.seats} script={scriptOf(g)} />}
         {tab === 'log' && <LogView g={g} all />}
         <Nav tab={tab} setTab={go} tabs={[['grim', 'seat', '魔典'], ['chat', 'chat', '聊天', unread], ['roles', 'scroll', '角色'], ['log', 'pen', '记录']]} />
       </>}
@@ -52,7 +52,7 @@ function Overlay({ over, ...ctx }) {
   if (over.k === 'marks') return <Marks id={over.id} {...ctx} />;
   if (over.k === 'claim') return <ClaimPage {...ctx} />;
   if (over.k === 'exec') return <ExecPage {...ctx} />;
-  if (over.k === 'show') return <ShowPicker g={g} seatId={over.id} update={update} close={close} tag={over.tag} done={over.step ? r => finishStep(r, over.step, {}) : undefined} />;
+  if (over.k === 'show') return <ShowPicker g={g} seatId={over.id} update={update} close={close} tag={over.tag} say={over.say} done={over.step ? r => finishStep(r, over.step, {}) : undefined} />;
   return <EndPage {...ctx} act={act} />;
 }
 
@@ -71,7 +71,7 @@ function Night(ctx) {
   if (!step || step.id === 'dawn') return <Dawn bar={bar} {...ctx} />;
   const steps = stepsOf(g);
   const plan = planStep(g, step);
-  const { holder, state, acts, hint, off } = plan;
+  const { holder, state, acts, hint, off, note } = plan;
   const ans = state === 'answer' ? plan.req.answer : null;
   const chosen = ans?.seats || [];
   const done = a => act(r => finishStep(r, step, a));
@@ -79,6 +79,7 @@ function Night(ctx) {
     if (busy) return; // 上一下还没存好，别连点到下一步
     if (a.tap) setTap(a.tap);
     else if (a.pick) open({ k: 'show', id: a.seat, tag: a.pick, step });
+    else if (a.show) open({ k: 'show', id: a.seat, say: a.say, step });
     else if (a.keep) act(a.run);
     else done(a);
   };
@@ -104,7 +105,7 @@ function Night(ctx) {
         {over || head}
         <div className="hrow" style={{ alignItems: 'flex-start' }}><StepIcon step={step} />
           <div className="grow"><div className="s24"><span className={step.meta ? 'gold' : toneOf(step.id)}>{step.name}</span>{holder && ` · ${tagOf(g, holder.id)}`}</div>
-            <div style={{ lineHeight: '25px' }}>{hint ? <span className="gold">{hint}，可以跳过。</span> : state === 'wait' ? '他的手机上正在选…' : off ? <span className="gold">他{off}了，能力不生效。{state === 'info' || step.id === 'chambermaid' ? '可以给假信息。' : '照常让他选，别让他知道。'}</span> : lunaticWoke ? <span className="gold">选到了疯子，他今晚醒过算不算，由你决定。</span> : risky.length ? <span className="gold">{risky.map(id => `${noOf(g, id)} 号：${whyLives(g, id).map(w => w.why).join('、')}`).join('；')}</span> : step.text}</div></div></div>
+            <div style={{ lineHeight: '25px' }}>{hint ? <span className="gold">{hint}，可以跳过。</span> : state === 'wait' ? '他的手机上正在选…' : off ? <span className="gold">他{off}了，能力不生效。{state === 'info' || TELLS.has(step.id) ? '可以给假信息。' : '照常让他选，别让他知道。'}</span> : lunaticWoke ? <span className="gold">选到了疯子，他今晚醒过算不算，由你决定。</span> : risky.length ? <span className="gold">{risky.map(id => `${noOf(g, id)} 号：${whyLives(g, id).map(w => w.why).join('、')}`).join('；')}</span> : step.text}</div>{note && !hint && state !== 'wait' && <div className="gold" style={{ lineHeight: '25px' }}>{note}。</div>}</div></div>
         <div className="acts">
           <button className="btn" data-testid="step-skip" onClick={() => !busy && done(null)}>{state === 'answer' && !off && /标记|醉酒|中毒|死/.test(acts[0]?.label) ? '不标记' : '跳过'}</button>
           {state === 'wake' && <button className={`btn grow ${hint ? '' : 'go'}`} data-testid="step-wake" onClick={() => act(r => wake(r, holder.id, wakeRoleOf(holder), step.id))}><G n="eye" s={3} /><span>叫醒 {holder.name}</span></button>}
@@ -242,6 +243,7 @@ function Day({ g, act, open }) {
   const bl = g.block;
   if (v) {
     const need = votesNeeded(g), n = v.yes.length, ok = n >= need;
+    const butler = g.seats.find(s => s.role === 'butler' && !s.dead && v.yes.includes(s.id) && !offOf(g, s)), master = butler && g.seats.find(s => s.rem.includes('管家:主人'));
     const tie = !ok && bl && n === bl.votes && n >= threshold(g);
     return (
       <>
@@ -253,7 +255,22 @@ function Day({ g, act, open }) {
         <div className="dock">
           <div className="bar4">{Array.from({ length: need }, (_, i) => <i key={i} className={i < n ? 'on' : ''} />)}</div>
           <span style={{ lineHeight: '25px' }}>{bl?.id ? `台上是 ${tagOf(g, bl.id)}，${bl.votes} 票。` : bl ? `之前平票，要超过 ${bl.votes} 票。` : '台上还没有人。'}</span>
-          <button className="btn go w" data-testid="vote-close" onClick={() => act(closeVote)}>结束投票，{ok ? `${noOf(g, v.nominee)} 号上台` : tie ? '平票，台上没人' : bl?.id ? `${noOf(g, bl.id)} 号留在台上` : '没有人上台'}</button>
+          {master && !v.yes.includes(master.id) && <span className="gold" style={{ lineHeight: '25px' }}>管家举手了，但主人 {tagOf(g, master.id)} 没举，这票不算。点他的座位可以放下。</span>}
+          {['hit', 'spy'].includes(v.virgin) && <div className="hrow"><span className="gold grow" style={{ lineHeight: '25px' }}>{v.virgin === 'hit' ? `贞洁者第一次被提名，${noOf(g, v.by)} 号是镇民，要立刻处决。` : `贞洁者第一次被提名。${noOf(g, v.by)} 号是间谍，算不算镇民由你决定。`}</span><button className={`btn sm ${v.virgin === 'hit' ? 'go' : 'red'}`} data-testid="virgin" onClick={() => act(virginStrike)}>处决 {noOf(g, v.by)} 号</button></div>}
+          <button className={`btn w ${v.virgin === 'hit' ? '' : 'go'}`} data-testid="vote-close" onClick={() => act(closeVote)}>结束投票，{ok ? `${noOf(g, v.nominee)} 号上台` : tie ? '平票，台上没人' : bl?.id ? `${noOf(g, bl.id)} 号留在台上` : '没有人上台'}</button>
+        </div>
+      </>
+    );
+  }
+  if (g.shot) {
+    const p = shotPlan(g), { by: from, at } = g.shot;
+    return (
+      <>
+        <Bar icon="point" title="有人开枪" />
+        <Ring seats={g.seats} look={s => ({ ...face(s), now: s.id === from ? '开枪' : s.id === at ? '目标' : '' })}><span>{tagOf(g, from)}</span><span className="dim">射向</span><span className="s24">{tagOf(g, at)}</span></Ring>
+        <div className="dock" data-testid="shot">
+          <span style={{ lineHeight: '25px' }}>先当众宣布，再点按钮。<span className="gold">{p.why}。</span></span>
+          <div className="acts"><button className={`btn grow ${p.hit ? '' : 'go'}`} data-testid="shot-miss" onClick={() => act(r => endShot(r, false))}>没有事发生</button>{(p.hit || p.maybe) && <button className={`btn grow ${p.hit ? 'go' : 'red'}`} data-testid="shot-hit" onClick={() => act(r => endShot(r, true))}>{noOf(g, at)} 号死亡</button>}</div>
         </div>
       </>
     );
@@ -290,7 +307,7 @@ function ExecPage({ g, act, close }) {
   if (!s) return null;
   const lives = s.dead ? [] : whyLives(g, s.id, true), sure = lives.some(w => w.sure);
   const fake = s.role === 'zombuul' && !s.dead;
-  const why = [...lives.map(w => w.why), fake && '僵怖第一次只是假死：大家看到他死了，其实还活着', s.dead && !trulyDead(s) && '假死的僵怖再被处决，就真的死了'].filter(Boolean);
+  const why = [...lives.map(w => w.why), s.role === 'saint' && !s.dead && !offOf(g, s) && '圣徒死于处决，邪恶会获胜', fake && '僵怖第一次只是假死：大家看到他死了，其实还活着', s.dead && !trulyDead(s) && '假死的僵怖再被处决，就真的死了'].filter(Boolean);
   const go = dies => { act(r => execute(r, dies)); close(); };
   return (
     <>
@@ -367,10 +384,11 @@ function ChangeRole({ id, tab0, g, act, open }) {
   const [v, setV] = useState({ real: s.role, shown: wakeRoleOf(s) });
   const [tab, setTab] = useState(tab0 || 'real');
   const back = () => open({ k: 'seat', id });
-  const name = x => ROLES.find(r => r.id === x).name;
+  const name = x => ROLE[x].name;
+  const town = shuffle(rolesOf(scriptOf(g)).filter(r => r.team === 'town' && !g.seats.some(y => y.role === r.id)))[0]?.id;
   const demon = g.seats.find(isDemon)?.role || 'po';
-  // 改成疯子时，手机上必须是恶魔，不能让他看到「疯子」
-  const choose = x => setV(o => (tab === 'shown' ? { ...o, shown: x } : x === 'lunatic' ? { real: x, shown: o.shown !== o.real ? o.shown : demon } : { real: x, shown: x }));
+  // 改成疯子时，手机上必须是恶魔，不能让他看到「疯子」；酒鬼同理，手机上必须是镇民
+  const choose = x => setV(o => (tab === 'shown' ? { ...o, shown: x } : x === 'lunatic' ? { real: x, shown: o.shown !== o.real ? o.shown : demon } : x === 'drunk' ? { real: x, shown: ROLE[o.shown].team === 'town' ? o.shown : town } : { real: x, shown: x }));
   const save = () => { act(r => { const x = seatOf(r.game, id); x.role = v.real; if (v.shown === v.real) delete x.shown; else x.shown = v.shown; delete x.align;
     const pool = shuffle(goodNotInPlay(r.game.seats)); // 伪装里不能有在场的角色
     r.game.bluffs = r.game.bluffs.map(b => (r.game.seats.some(y => y.role === b) ? pool.find(p => !r.game.bluffs.includes(p)) || b : b));
@@ -379,7 +397,7 @@ function ChangeRole({ id, tab0, g, act, open }) {
     <>
       <Bar title={`${tagOf(g, id)} 的角色`} back={back} />
       <div className="g2" style={{ padding: '12px 12px 0', gap: 6 }}>{[['real', '真实角色'], ['shown', '手机上显示']].map(([k, l]) => <button key={k} className="hrow" aria-pressed={tab === k} style={{ minHeight: 64, padding: '0 10px', textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', background: tab === k ? '#4a3a12' : '#221a3c', boxShadow: `inset 0 0 0 3px ${tab === k ? '#f5c542' : '#3b2f6c'}` }} onClick={() => setTab(k)}><RoleIcon id={v[k]} scale={1.5} /><span style={{ lineHeight: '25px' }}>{l}<br />{shortName(v[k])}</span></button>)}</div>
-      <div className="body"><RoleGroups order={['demon', 'minion', 'out', 'town']} has={x => v[tab] === x} pick={choose} /></div>
+      <div className="body"><RoleGroups script={scriptOf(g)} order={['demon', 'minion', 'out', 'town']} has={x => v[tab] === x} pick={choose} /></div>
       <div className="dock last"><span aria-live="polite">{v.real === v.shown ? `${s.name}是${name(v.real)}，手机上也这样显示。` : `${s.name}其实是${name(v.real)}，但以为自己是${name(v.shown)}。`}</span><button className="btn go w" onClick={save}>保存</button></div>
     </>
   );

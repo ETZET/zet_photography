@@ -1,13 +1,13 @@
 // 说书人和玩家两边共用的界面零件。
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import G from './glyphs';
-import { ROLE, ROLES, TEAMS } from './roles';
+import { ROLE, TEAMS, rolesOf } from './roles';
 import { RoleIcon } from './icons';
 import { markText } from './botcRules';
 
 export const isBadTeam = t => t === 'minion' || t === 'demon';
 export const toneOf = role => (isBadTeam(ROLE[role].team) ? 'evil' : 'good');
-const SHORT = { devilsadvocate: '代言人', pacifist: '和平主义' };
+const SHORT = { devilsadvocate: '代言人', pacifist: '和平主义', librarian: '图书管理' };
 export const shortName = id => SHORT[id] || ROLE[id].name;
 
 function Offline() {
@@ -184,11 +184,11 @@ export function RoleCell({ id, on, off, badge, onClick, tick, disabled }) {
 }
 
 /** 按阵营分组的全部角色。 */
-export function RoleGroups({ order = ['town', 'out', 'minion', 'demon'], has, pick }) {
+export function RoleGroups({ order = ['town', 'out', 'minion', 'demon'], script = 'bmr', has, pick }) {
   return order.map(t => (
     <div key={t}>
       <div className={isBadTeam(t) ? 'evil' : 'good'} style={{ marginBottom: 6 }}>{TEAMS[t].label}</div>
-      <div className="g4">{ROLES.filter(r => r.team === t).map(r => <RoleCell key={r.id} id={r.id} on={has(r.id)} onClick={() => pick(r.id)} />)}</div>
+      <div className="g4">{rolesOf(script).filter(r => r.team === t).map(r => <RoleCell key={r.id} id={r.id} on={has(r.id)} onClick={() => pick(r.id)} />)}</div>
     </div>
   ));
 }

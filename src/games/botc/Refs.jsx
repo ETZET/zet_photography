@@ -1,17 +1,18 @@
 // 查资料的两页：角色表（玩家版带行动顺序）和记录。
 import { useState } from 'react';
 import G from './glyphs';
-import { ORDER, ROLE, ROLES, STEP_META, TEAMS } from './roles';
+import { ROLE, SCRIPTS, STEP_META, TEAMS, rolesOf } from './roles';
 import { RoleIcon } from './icons';
 import { Bar, Hold, RoleCell, shortName, toneOf } from './parts';
-import { tagOf } from './botcRules';
+import { noOf, tagOf } from './botcRules';
 
 const META_ICON = { dusk: 'moon', dawn: 'sun', minioninfo: 'evil', demoninfo: 'evil' };
-const place = (k, id) => { const i = ORDER[k].indexOf(id); return i < 0 ? '不行动' : `第 ${i} 个`; };
-const whenOf = id => (ORDER.first.includes(id) || ORDER.other.includes(id) ? `首夜${place('first', id)}，其他夜晚${place('other', id)}` : '不行动');
+const place = (k, id) => { const i = SCRIPTS[ROLE[id].script].order[k].indexOf(id); return i < 0 ? '不行动' : `第 ${i} 个`; };
+const whenOf = id => (Object.values(SCRIPTS[ROLE[id].script].order).some(o => o.includes(id)) ? `首夜${place('first', id)}，其他夜晚${place('other', id)}` : '不行动');
 
 /** seats 只有说书人才传：标出谁在场。 */
-export function RoleBook({ seats, back }) {
+export function RoleBook({ seats, back, script = 'bmr' }) {
+  const ROLES = rolesOf(script);
   const dm = !!seats;
   const [team, setTeam] = useState('town');
   const [view, setView] = useState('list');
@@ -20,10 +21,10 @@ export function RoleBook({ seats, back }) {
   const firstOf = t => (ROLES.find(r => r.team === t && holder(r.id)) || ROLES.find(r => r.team === t)).id;
   const [id, setId] = useState(() => firstOf('town'));
   const r = ROLE[id], h = holder(id);
-  const steps = ORDER[night];
+  const steps = SCRIPTS[script].order[night];
   return (
     <>
-      <Bar icon={back ? null : 'scroll'} back={back} title="角色表">
+      <Bar icon={back ? null : 'scroll'} back={back} title={dm ? '角色表' : SCRIPTS[script].name}>
         {dm ? <span className="dim" style={{ marginRight: 10 }}>亮着的在场</span>
           : <div className="hrow" style={{ gap: 6, marginRight: 6 }}>{[['list', '角色'], ['order', '行动顺序']].map(([k, l]) => <button key={k} className={`seg ${view === k ? 'on' : ''}`} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
       </Bar>
@@ -110,6 +111,14 @@ function Clues({ g, myId }) {
   );
 }
 
+/** 间谍看到的魔典。 */
+const Grim = ({ g, rows }) => (
+  <div style={{ display: 'flex', flexDirection: 'column', gap: 4, textAlign: 'left', width: '100%' }}>
+    {rows.map(x => <div key={x.seat} className="hrow" style={{ gap: 8, padding: '4px 8px', background: '#150f29', lineHeight: '22px' }}><span className="gold" style={{ width: 22 }}>{noOf(g, x.seat)}</span><RoleIcon id={x.role} scale={1.25} />
+      <span className="grow"><span className="ell" style={{ display: 'block' }}>{tagOf(g, x.seat).replace(/^\d+ /, '')} <span className={toneOf(x.role)}>{ROLE[x.role].name}</span>{x.dead ? '，已死' : ''}</span>{(x.shown || x.rem.length > 0) && <span className="dim">{[x.shown && `以为自己是${ROLE[x.shown].name}`, ...x.rem].filter(Boolean).join('、')}</span>}</span></div>)}
+  </div>
+);
+
 export const answerText = (g, m) => m.skip || [(m.seats || []).map(id => tagOf(g, id)).join('、'), (m.roles || []).map(id => ROLE[id].name).join('、')].filter(Boolean).join('，猜 ');
 
 export function InfoLines({ g, lines, big }) {
@@ -119,6 +128,7 @@ export function InfoLines({ g, lines, big }) {
       {l.seats?.length > 0 && <div className={big ? 's36' : 's24'}>{l.seats.map(id => tagOf(g, id)).join('、')}</div>}
       {l.roles?.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: big ? 'center' : 'flex-start' }}>
         {l.roles.map(id => <span key={id} style={{ textAlign: 'center' }}><RoleIcon id={id} scale={big ? 4 : 2} /><span style={{ display: 'block' }} className={big ? 's24' : ''}>{ROLE[id].name}</span></span>)}</div>}
+      {l.grim && <Grim g={g} rows={l.grim} />}
       {l.text && <div className={big ? 's36' : 's24'}>{l.text}</div>}
     </div>
   ));

@@ -1,4 +1,6 @@
-// 暗月初升 Bad Moon Rising — 角色、配置表、夜晚顺序。
+import { TB_FIRST, TB_OTHER, TB_ROLES } from './rolesTB';
+
+// 角色、配置表、夜晚顺序。这里是「暗月初升」的角色，「暗流涌动」的在 rolesTB.js。
 // team: town 镇民 / out 外来者 / minion 爪牙 / demon 恶魔
 // first / other: 首夜 / 其他夜晚 的说书人提示（没有就是那晚不叫醒）
 // reminders: 魔典上可以放的标记
@@ -10,7 +12,7 @@ export const TEAMS = {
   demon: { label: '恶魔', color: '#e04848' },
 };
 
-export const ROLES = [
+const BMR_ROLES = [
   // ---------- 镇民 ----------
   { id: 'grandmother', name: '祖母', team: 'town', ability: '首夜你会得知一名善良玩家和他的角色。如果恶魔杀死了他，你也会死亡。',
     first: '指向祖母的孙子并展示其角色。', other: '如果孙子今晚被恶魔杀死，祖母也死亡。', reminders: ['孙子'] },
@@ -62,6 +64,10 @@ export const ROLES = [
     other: '珀选择一名玩家，或不选（蓄力）；蓄过力则选三名。', reminders: ['死亡', '死亡', '死亡', '3 次攻击'] },
 ];
 
+/** 两个剧本的角色放在一起，id 不重复。列给人看时用 rolesOf(script)。 */
+export const ROLES = [...BMR_ROLES.map(r => ({ ...r, script: 'bmr' })), ...TB_ROLES.map(r => ({ ...r, script: 'tb' }))];
+export const rolesOf = script => ROLES.filter(r => r.script === script);
+
 export const ROLE = Object.fromEntries(ROLES.map(r => [r.id, r]));
 
 // 所有角色都会用到的通用标记
@@ -83,13 +89,17 @@ const META = {
 const FIRST = ['dusk', 'minioninfo', 'lunatic', 'demoninfo', 'sailor', 'courtier', 'godfather', 'devilsadvocate', 'pukka', 'grandmother', 'chambermaid', 'dawn'];
 const OTHER = ['dusk', 'sailor', 'courtier', 'innkeeper', 'gambler', 'devilsadvocate', 'lunatic', 'exorcist', 'zombuul', 'pukka', 'shabaloth', 'po', 'assassin', 'godfather', 'gossip', 'professor', 'tinker', 'moonchild', 'grandmother', 'chambermaid', 'dawn'];
 
-/** 整个剧本的行动顺序（给玩家看的，不说谁在场）。 */
-export const ORDER = { first: FIRST, other: OTHER };
+/** order：整个剧本的行动顺序（给玩家看的，不说谁在场）。 */
+export const SCRIPTS = {
+  tb: { id: 'tb', name: '暗流涌动', hint: '入门', order: { first: TB_FIRST, other: TB_OTHER } },
+  bmr: { id: 'bmr', name: '暗月初升', hint: '进阶，死人多', order: { first: FIRST, other: OTHER } },
+};
+export const scriptOfRole = id => ROLE[id]?.script || 'bmr';
 export const STEP_META = META;
 
 /** 今晚要叫的步骤（只列在场的角色）。 */
-export function nightSteps(first, inPlay, playerCount) {
-  return (first ? FIRST : OTHER).flatMap(id => {
+export function nightSteps(first, inPlay, playerCount, script = 'bmr') {
+  return SCRIPTS[script].order[first ? 'first' : 'other'].flatMap(id => {
     if (META[id]) {
       if ((id === 'minioninfo' || id === 'demoninfo') && playerCount < 7) return [];
       return [META[id]];
@@ -100,11 +110,12 @@ export function nightSteps(first, inPlay, playerCount) {
   });
 }
 
-/** 这局的 [镇民, 外来者, 爪牙, 恶魔]，考虑教父 ±1。godfatherShift: -1 | 1 */
+/** 这局的 [镇民, 外来者, 爪牙, 恶魔]，考虑教父 ±1、男爵 +2。godfatherShift: -1 | 1 */
 export function counts(n, roleIds, godfatherShift = 1) {
   const c = [...(SETUP[n] || SETUP[5])];
   if (roleIds.includes('godfather')) {
     if (c[1] === 0) godfatherShift = 1; c[1] += godfatherShift; c[0] -= godfatherShift; }
+  if (roleIds.includes('baron')) { c[1] += 2; c[0] -= 2; }
   if (c[1] < 0) { c[0] += c[1]; c[1] = 0; }
   return c;
 }
@@ -115,16 +126,16 @@ function shuffle(a, rnd = Math.random) {
   return b;
 }
 
-const byTeam = t => ROLES.filter(r => r.team === t).map(r => r.id);
+const byTeam = (t, script) => rolesOf(script).filter(r => r.team === t).map(r => r.id);
 
 /** 随机选一套合规角色。 */
-export function randomPick(n) {
-  const minions = shuffle(byTeam('minion')).slice(0, SETUP[n][2]);
-  const demon = shuffle(byTeam('demon')).slice(0, 1);
+export function randomPick(n, script = 'bmr') {
+  const minions = shuffle(byTeam('minion', script)).slice(0, SETUP[n][2]);
+  const demon = shuffle(byTeam('demon', script)).slice(0, 1);
   // 基础外来者为 0 时教父只能 +1
   const shift = SETUP[n][1] === 0 ? 1 : (Math.random() < 0.5 ? -1 : 1);
   const [t, o] = counts(n, minions, shift);
-  return { roles: [...shuffle(byTeam('town')).slice(0, t), ...shuffle(byTeam('out')).slice(0, o), ...minions, ...demon], shift };
+  return { roles: [...shuffle(byTeam('town', script)).slice(0, t), ...shuffle(byTeam('out', script)).slice(0, o), ...minions, ...demon], shift };
 }
 
 export const isAlignmentGood = role => !!role && (role.team === 'town' || role.team === 'out');

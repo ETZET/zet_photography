@@ -1,6 +1,7 @@
 // 暗月初升角色图标：24×24 像素，手绘的再诠释（不是官方图）。
 // 每个图标用字符行写，helper 自动居中并加外描边。善良阵营用蓝色点缀，邪恶阵营用红色。
 import PixelSprite from '../pixel/PixelSprite';
+import { TB_ART } from './iconsTB';
 
 const KEY = {
   O: '#170f22', I: '#f6ecd2', G: '#f5c542', g: '#b8862b',
@@ -584,7 +585,7 @@ const ART = {
   ],
 };
 
-export const ICONS = Object.fromEntries(Object.entries(ART).map(([k, v]) => [k, build(v)]));
+export const ICONS = Object.fromEntries(Object.entries({ ...ART, ...TB_ART }).map(([k, v]) => [k, build(v)]));
 
 export function RoleIcon({ id, scale = 2, className }) {
   if (!ICONS[id]) return null;

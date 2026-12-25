@@ -17,8 +17,15 @@ export const WAKE = {
   pukka: { prompt: '选择一名玩家：他中毒（上一个中毒的人死亡）', seats: 1, who: 'any' },
   shabaloth: { prompt: '选择两名玩家：他们死亡', seats: 2, who: 'any' },
   po: { prompt: '选择一名玩家：他死亡。也可以不选，下次选三名', seats: 1, who: 'any', skip: '不选（蓄力）' },
+  // 暗流涌动
+  poisoner: { prompt: '选择一名玩家：他今晚和明天中毒', seats: 1, who: 'any' },
+  fortuneteller: { prompt: '选择两名玩家：你会得知其中有没有恶魔', seats: 2, who: 'any' },
+  monk: { prompt: '选择除你以外的一名玩家：今晚恶魔杀不死他', seats: 1, who: 'any', notSelf: true },
+  ravenkeeper: { prompt: '你死了：选择一名玩家，你会得知他的角色', seats: 1, who: 'any' },
+  butler: { prompt: '选择一名玩家做主人：明天只有他投票时你才能投票', seats: 1, who: 'any', notSelf: true },
+  imp: { prompt: '选择一名玩家：他死亡。选自己的话，一名爪牙会接替你', seats: 1, who: 'any' },
   po3: { prompt: '你上次没有选：选择三名玩家，他们死亡', seats: 3, who: 'any' },
 };
 
-/** 被叫醒的人按哪个角色出卡（疯子按他以为的恶魔）。 */
+/** 被叫醒的人按哪个角色出卡（疯子按他以为的恶魔，酒鬼按他以为的镇民）。 */
 export const wakeRoleOf = seat => seat.shown || seat.role;

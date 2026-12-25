@@ -1,9 +1,10 @@
 // 玩家的手机。
 import { useEffect, useState } from 'react';
 import G from './glyphs';
-import { ROLES } from './roles';
+import { useConfirm } from '../avalon/ui';
+import { ROLE } from './roles';
 import { WAKE } from './wake';
-import { ackInfo, aliveCount, answerPick, canVote, nominate, nominateError, noOf, pmKey, popupFor, raiseHand, seatOf, tagOf, threshold, votesNeeded } from './botcRules';
+import { ackInfo, aliveCount, answerPick, canVote, nominate, nominateError, noOf, pmKey, popupFor, raiseHand, scriptOf, seatOf, shoot, shootError, tagOf, threshold, votesNeeded } from './botcRules';
 import { Bar, Hold, More, Nav, Ring, RoleFace, RoleGroups, Screen, Stat } from './parts';
 import { ChatList, Thread, useChannels } from './Chat';
 import { InfoLines, LogView, RoleBook } from './Refs';
@@ -14,6 +15,7 @@ const wasSeen = k => { try { return !!localStorage.getItem(k); } catch { return 
 function newsFor(room, g, me) {
   if (g.phase !== 'day' || !me) return null;
   if (g.executedId === me.id && me.dead && g.diedToday.includes(me.id)) return { k: newsKey(room, g, me, `x${g.night}`), mine: true, exec: true };
+  if (me.dead && g.diedToday.includes(me.id)) return { k: newsKey(room, g, me, `d${g.night}`), mine: true, today: true };
   const nl = g.lastNight;
   if (!nl) return null;
   const mine = nl.died.includes(me.id) && me.dead;
@@ -48,7 +50,7 @@ export default function Player({ room, myId, update, leave, busy }) {
       {ch ? <Thread room={room} myId={myId} update={update} ch={ch} back={() => setCh(null)} /> : <>
         {tab === 'seats' && <Seats g={g} me={me} update={update} leave={leave} back={g.phase === 'night' ? () => setPeek(false) : null} chat={id => { setTab('chat'); setCh(pmKey(myId, id)); }} />}
         {tab === 'chat' && <ChatList room={room} myId={myId} chans={chans} open={setCh} />}
-        {tab === 'roles' && <RoleBook />}
+        {tab === 'roles' && <RoleBook script={scriptOf(g)} />}
         {tab === 'log' && <LogView g={g} myId={myId} />}
         <Nav tab={tab} setTab={go} tabs={[['seats', 'seat', '座位'], ['chat', 'chat', '聊天', unread], ['roles', 'scroll', '角色'], ['log', 'pen', '记录']]} />
       </>}
@@ -75,10 +77,10 @@ function News({ g, news, ok }) {
   return (
     <Screen tone="day" data-testid="news">
       <div className="body" style={{ alignItems: 'center', justifyContent: 'center', gap: 16, textAlign: 'center' }}>
-        <G n={icon} s={12} /><span className="dim" style={{ marginTop: 12 }}>第 {g.night} 天{news.exec ? '，你被处决了' : '，昨晚'}</span>
+        <G n={icon} s={12} /><span className="dim" style={{ marginTop: 12 }}>第 {g.night} 天{news.exec ? '，你被处决了' : news.today ? '' : '，昨晚'}</span>
         <h1 className={head.length > 4 ? 's36' : 's48'} style={{ whiteSpace: 'normal' }}>{head.map(x => <span key={x} style={{ display: 'block' }}>{x}</span>)}</h1>
         <span style={{ lineHeight: '30px' }}>{body}</span>
-        {!news.back && nl?.back.length > 0 && !news.exec && <span className="gold">{nl.back.map(id => tagOf(g, id)).join('、')} 复活了</span>}
+        {!news.back && nl?.back.length > 0 && !news.exec && !news.today && <span className="gold">{nl.back.map(id => tagOf(g, id)).join('、')} 复活了</span>}
       </div>
       <div className="dock last"><button className="btn go big w" data-testid="news-ok" onClick={ok}>知道了</button></div>
     </Screen>
@@ -107,7 +109,7 @@ function InfoPop({ g, m, ok }) {
   return (
     <Screen tone="night" data-testid="info-pop">
       <Bar icon="eye" title="说书人给你看" />
-      <div className="body" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}><div><InfoLines g={g} lines={m.lines} big /></div></div>
+      <div className="body" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}><div style={m.lines.some(l => l.grim) ? { width: '100%', margin: 'auto 0' } : undefined}><InfoLines g={g} lines={m.lines} big /></div></div>
       <div className="dock last"><button className="btn go big w" onClick={ok}>知道了</button><span className="dim" style={{ textAlign: 'center' }}>之后可以在「记录」里再看</span></div>
     </Screen>
   );
@@ -126,7 +128,7 @@ function WakePop({ g, m, myId, busy, answer }) {
   const seatsOk = sel.length === spec.seats, ready = seatsOk && (!needRole || roles.length === 1);
   const toRoles = page === 'seats' && needRole && seatsOk;
   const names = sel.map(id => `${noOf(g, id)} 号`).join('、');
-  const roleName = roles.map(id => ROLES.find(r => r.id === id).name).join('');
+  const roleName = roles.map(id => ROLE[id].name).join('');
   const label = toRoles ? '下一步，猜角色' : ready ? `确认${names ? `选 ${names}` : ''}${needRole ? `${names ? '，' : ''}${roleName}` : ''}` : page === 'roles' ? '选一个角色' : `还要选 ${spec.seats - sel.length} 人`;
   const head = page === 'roles' ? (spec.seats ? `猜 ${names} 的角色` : '轮到你了，选 1 个角色') : `轮到你了，选 ${spec.seats} 人`;
   return (
@@ -135,7 +137,7 @@ function WakePop({ g, m, myId, busy, answer }) {
       <p style={{ padding: '10px 16px', lineHeight: '25px', background: '#221a3c' }}>{spec.prompt}</p>
       {page === 'seats'
         ? <Ring seats={g.seats} pick={pick} look={s => ({ me: s.id === myId, off: !can(s), now: sel.includes(s.id) ? '已选' : '' })}><span className="dim">你选了</span><span className="s36">{names || '—'}</span>{sel.length === 1 && <span>{seatOf(g, sel[0]).name}</span>}</Ring>
-        : <div className="body"><RoleGroups has={id => roles.includes(id)} pick={id => setRoles([id])} /></div>}
+        : <div className="body"><RoleGroups script={scriptOf(g)} has={id => roles.includes(id)} pick={id => setRoles([id])} /></div>}
       <div className="dock last" style={{ gap: 14 }}>
         <button className="btn go big w" data-testid="wake-ok" disabled={busy || (!ready && !toRoles)} onClick={() => (toRoles ? setPage('roles') : answer(sel, { roles }))}>{busy ? '正在发送…' : label}</button>
         {(spec.skip || stuck) && <button className="btn w" data-testid="wake-skip" disabled={busy} onClick={() => answer([], { skip: spec.skip || '没有人可选' })}>{spec.skip || '没有人可选'}</button>}
@@ -161,6 +163,10 @@ function Seats({ g, me, update, leave, chat, back }) {
   const n = v?.yes.length;
   const hand = async () => { if (sending !== null) return; setSending(!up); await update(r => raiseHand(r, me.id, !up, v.nominee)); setSending(null); };
   const why = sel && nominateError(g, me.id, sel);
+  const confirm = useConfirm(), shot = g.shot;
+  const canShoot = sel && sel !== me.id && !shootError(g, me.id);
+  const fire = async () => { if (await confirm({ title: `说自己是猎手，射 ${tagOf(g, sel)}？`, body: '谁都可以这样说，所有人都会看到。整局只能用一次。', ok: '开枪', cancel: '算了' })) { update(r => shoot(r, me.id, sel)); setSel(null); } };
+  const master = me.role === 'butler' && g.seats.find(s => s.rem.includes('管家:主人'));
   return (
     <>
       <Bar icon={day ? 'sun' : 'moon'} title={`第 ${g.night} ${day ? '天' : '夜'}`} back={back}>
@@ -170,6 +176,7 @@ function Seats({ g, me, update, leave, chat, back }) {
       </Bar>
       <Ring seats={g.seats} look={look} pick={v ? null : s => setSel(s.id === sel ? null : s.id)}>
         {v ? <><span className="opt">正在投 {tagOf(g, v.nominee)}</span><span><span className="s72">{n}</span><span className="s24"> / {need} 票</span></span><span>{n >= need ? '票数够了' : g.block && n === g.block.votes && n >= threshold(g) ? '和台上平票' : `还差 ${need - n} 票`}</span></>
+          : shot ? <><span>{tagOf(g, shot.by)}</span><span className="dim">说自己是猎手，射向</span><span className="s24">{tagOf(g, shot.at)}</span><span className="dim">听说书人宣布</span></>
           : day ? (g.executed ? <span className="s24">今天已经<br />处决过了</span> : <>
             {nl && <span>{nl.died.length ? <>昨晚死亡<br /><span className="s24">{nl.died.map(id => tagOf(g, id)).join('、')}</span></> : '昨晚没有人死亡'}{nl.back.length > 0 && <><br />复活 {nl.back.map(id => tagOf(g, id)).join('、')}</>}</span>}
             <span className="dim">点一个人，<br />提名或私聊</span></>)
@@ -178,12 +185,14 @@ function Seats({ g, me, update, leave, chat, back }) {
       <div className="dock">
         {v ? <>
           <span style={{ lineHeight: '25px' }}>{tagOf(g, v.by)} 提名了 {tagOf(g, v.nominee)}。{block}</span>
+          {master && !me.dead && <span className="gold" data-testid="master">你的主人是 {tagOf(g, master.id)}，{v.yes.includes(master.id) ? '他举手了，你可以投。' : '他举手了你才能投。'}</span>}
           {canVote(me)
             ? <button className={`btn big w ${up ? 'up' : 'go'}`} data-testid="hand" aria-pressed={up} onClick={hand}><G n="hand" s={4} />{sending !== null ? (sending ? '正在举手…' : '正在放下…') : up ? '已举手，点一下放下' : me.dead ? '用掉最后一票' : '举手，处决他'}</button>
             : <button className="btn big w" disabled>你的最后一票用掉了</button>}
         </> : sel ? <>
           <div style={{ lineHeight: '27px' }}><span className="s24">{sel === me.id ? '你自己' : tagOf(g, sel)}</span> <span className="dim">{why || '你今天还能提名一次'}</span></div>
           <div className="acts">{sel !== me.id && <button className="btn" onClick={() => chat(sel)}><G n="chat" s={3} />私聊</button>}
+            {canShoot && <button className="btn" data-testid="shoot" onClick={fire}>开枪</button>}
             <button className="btn red grow" data-testid="nominate" disabled={!!why} onClick={() => { update(r => nominate(r, me.id, sel)); setSel(null); }}>提名，马上投票</button></div>
         </> : day && <span style={{ lineHeight: '25px' }}>{g.executed ? '等说书人宣布入夜。' : block}</span>}
         <MyRole me={me} />

@@ -32,7 +32,7 @@ export default function Entry({ entry: e, exit }) {
         <Portrait role="botc" scale={e.joining ? 3 : 4} />
         {e.joining ? <><span className="dim">血染钟楼，房间号</span><span className="s72 gold" style={{ letterSpacing: 8, paddingLeft: 8 }}>{e.joining}</span>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 18 }}>{[['seat', '座位号按加入先后排，请按坐的顺序加入。'], ['card', '身份只给自己看，别让旁边看到。'], ['eye', '夜里轮到你，手机会自己弹出来。']].map(([ic, t]) => <div key={ic} className="hrow" style={{ lineHeight: '26px' }}><G n={ic} s={4} /><span className="grow">{t}</span></div>)}</div></>
-          : <><h1 className="s48 gold">血染钟楼</h1><span className="dim">暗月初升</span></>}
+          : <><h1 className="s48 gold">血染钟楼</h1><span className="dim">暗流涌动 · 暗月初升</span></>}
       </div>
       <div className="dock last" style={{ gap: 14 }}>
         {name}{err}

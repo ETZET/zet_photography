@@ -2,9 +2,9 @@
 // 血染钟楼 rules tests + a full-game fuzz.
 //   npx tsx scripts/botcTest.js [games=500]
 import * as R from '../src/games/botc/botcRules';
-import { ROLES, ROLE, randomPick, ORDER } from '../src/games/botc/roles';
+import { ROLES, ROLE, randomPick, rolesOf, SCRIPTS } from '../src/games/botc/roles';
 import { WAKE } from '../src/games/botc/wake';
-import { dawnGuess, dawnRows, finishStep, planStep, sendDemonInfo } from '../src/games/botc/nightActs';
+import { dawnGuess, dawnRows, finishStep, noteFor, pairFor, planStep, sendDemonInfo } from '../src/games/botc/nightActs';
 
 let fails = 0, checks = 0;
 const ok = (c, msg) => { checks++; if (!c) { fails++; console.error('FAIL', msg); } };
@@ -30,7 +30,7 @@ const SEVEN = ['grandmother', 'po', 'godfather', 'lunatic', 'chambermaid', 'innk
   const lun = s.game.seats.find(x => x.role === 'lunatic');
   ok(lun.shown === 'po', 'lunatic is shown a demon from the very start');
   throws(() => R.startGame({ hostId: 'h', players: s.players, config: { picked: SEVEN.slice(1) } }), 'wrong counts rejected');
-  ok(ORDER.other.every(id => ROLE[id] || ['dusk', 'dawn'].includes(id)), 'order ids exist');
+  ok(SCRIPTS.bmr.order.other.every(id => ROLE[id] || ['dusk', 'dawn'].includes(id)), 'order ids exist');
 }
 // --- night deaths stay private until dawn
 {
@@ -250,11 +250,12 @@ const vote = (r, by, of) => { R.nominate(r, by, of); r.game.seats.filter(R.canVo
 const rnd = a => a[Math.floor(Math.random() * a.length)];
 const GAMES = Number(process.argv[2] || 500);
 for (let k = 0; k < GAMES; k++) {
-  const n = 5 + (k % 11);
-  const pick = randomPick(n);
-  const r = { code: 'F', hostId: 'h', players: [{ id: 'h', name: 'DM' }, ...Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, name: `玩家${i + 1}` }))], config: { picked: pick.roles, shift: pick.shift } };
+  const n = 5 + (k % 11), script = k % 22 < 11 ? 'bmr' : 'tb';
+  const pick = randomPick(n, script);
+  const r = { code: 'F', hostId: 'h', players: [{ id: 'h', name: 'DM' }, ...Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, name: `玩家${i + 1}` }))], config: { script, picked: pick.roles, shift: pick.shift } };
   R.startGame(r);
   const g = r.game;
+  ok(g.script === script && [...pick.roles, ...g.bluffs].every(x => ROLE[x].script === script), 'one script only');
   for (let turn = 0; turn < 12 && !g.result; turn++) {
     for (let guard = 0; ; guard++) {
       if (guard > 60) { ok(false, `night loop stuck ${g.done}`); break; }
@@ -269,12 +270,15 @@ for (let k = 0; k < GAMES; k++) {
         const m = g.chats[g.chats.length - 1], spec = WAKE[m.role];
         const pool = g.seats.filter(s => (spec.who === 'alive' ? !s.dead : spec.who === 'dead' ? s.dead : true) && !(spec.notSelf && s.id === plan.holder.id) && !m.ban.includes(s.id));
         if (pool.length < spec.seats || (spec.skip && Math.random() < 0.3)) R.answerPick(r, plan.holder.id, m.id, [], { skip: spec.skip || '跳过' });
-        else R.answerPick(r, plan.holder.id, m.id, [...pool].sort(() => Math.random() - 0.5).slice(0, spec.seats).map(s => s.id), { roles: spec.role ? [rnd(ROLES).id] : [] });
+        else R.answerPick(r, plan.holder.id, m.id, [...pool].sort(() => Math.random() - 0.5).slice(0, spec.seats).map(s => s.id), { roles: spec.role ? [rnd(rolesOf(script)).id] : [] });
         plan = planStep(g, st);
         ok(plan.state === 'answer', `answered ${st.id}: ${plan.state}`);
       }
       ok(plan.hint || plan.acts.length || plan.state === 'wait', `no buttons for ${st.id} ${plan.state}`);
-      finishStep(r, st, plan.hint || plan.state === 'wait' ? null : rnd(plan.acts));
+      const acts = plan.acts.filter(a => !a.keep || a.run);
+      let act = plan.hint || plan.state === 'wait' ? null : rnd(acts);
+      if (act?.label === '换一组') { act.run(r); act = planStep(g, st).acts[0]; }
+      finishStep(r, st, act);
     }
     const d = dawnGuess(g); R.dawn(r, d.died, d.back);
     for (let v = 0; v < 3; v++) {
@@ -285,9 +289,14 @@ for (let k = 0; k < GAMES; k++) {
       R.closeVote(r);
       if (Math.random() < 0.2) { R.reopenVote(r); R.closeVote(r); }
     }
+    if (script === 'tb') {
+      const by = rnd(g.seats).id;
+      if (!R.shootError(g, by)) { R.shoot(r, by, rnd(g.seats).id); throws(() => R.nominate(r, rnd(g.seats).id, rnd(g.seats).id), 'no nomination while a shot is pending'); R.endShot(r, R.shotPlan(g).hit); }
+    }
     R.execute(r, Math.random() < 0.85);
     const e = R.endHint(g);
-    if (e) R.finish(r, e.winner, e.why); else R.dusk(r);
+    ok(script === 'bmr' || (g.seats.filter(x => x.role === 'imp' && !x.dead).length <= 1 && (e?.winner || g.seats.some(x => x.role === 'imp' && !x.dead))), 'exactly one living imp, or the game is over');
+    if (e && !e.hold) R.finish(r, e.winner, e.why); else R.dusk(r);
   }
   ok(JSON.stringify(r).length < 350_000, 'room fits a DynamoDB row');
 }
@@ -333,6 +342,152 @@ for (let k = 0; k < GAMES; k++) {
   R.closeVote(r); R.nominate(r, 'p3', 'p4'); R.closeVote(r); R.reopenVote(r);
   ok(r.game.block.id === 'p2', 'the earlier block is kept'); R.closeVote(r);
   R.execute(r, true); ok(!R.canReopenVote(r.game), 'not after an execution'); throws(() => R.reopenVote(r), 'refused');
+}
+// ================================================================ 暗流涌动
+const TB7 = ['washerwoman', 'empath', 'fortuneteller', 'monk', 'imp', 'poisoner', 'soldier'];
+const tb = (roles, night = 1) => {
+  const p = randomPick(roles.length, 'tb');
+  const r = { code: 'T', hostId: 'h', players: [{ id: 'h', name: 'DM' }, ...roles.map((_, i) => ({ id: `p${i + 1}`, name: `玩家${i + 1}` }))], config: { script: 'tb', picked: p.roles, shift: 1 } };
+  R.startGame(r);
+  roles.forEach((id, i) => { const s = r.game.seats[i]; s.role = id; s.rem = []; delete s.shown; });
+  r.game.night = night;
+  return r;
+};
+const dead = (r, ...ns) => ns.forEach(n => { seat(r, n).dead = true; });
+const doStep = (r, id, picks, choose = a => a.main) => {
+  const st = step(r, id); ok(st, `${id} is on the list`);
+  if (picks) { const h = planStep(r.game, st).holder; R.wake(r, h.id, h.shown || h.role, id); R.answerPick(r, h.id, R.popupFor(r.game, h.id).id, picks); }
+  const plan = planStep(r.game, st), act = plan.acts.find(choose);
+  ok(act, `${id}: ${plan.acts.map(a => a.label)}`);
+  finishStep(r, st, act);
+  return plan;
+};
+const told = (r, id) => r.game.chats.filter(m => m.ch === `dm:${id}` && m.kind === 'info').pop()?.lines;
+{ // 配置：男爵、酒鬼、干扰项、伪装
+  for (let i = 0; i < 300; i++) {
+    const n = 5 + (i % 11), p = randomPick(n, 'tb');
+    ok(!R.checkPicked(n, p.roles, p.shift), `legal ${n} ${p.roles}`);
+    const r = { hostId: 'h', players: [{ id: 'h' }, ...Array.from({ length: n }, (_, j) => ({ id: `p${j}`, name: 'x' }))], config: { script: 'tb', picked: p.roles } };
+    R.startGame(r);
+    const g = r.game, d = g.seats.find(s => s.role === 'drunk'), red = g.seats.filter(s => s.rem.includes('占卜师:干扰项'));
+    ok(!d || (ROLE[d.shown].team === 'town' && !p.roles.includes(d.shown) && !g.bluffs.includes(d.shown)), 'the drunk thinks he is a townsfolk nobody has');
+    ok(!g.bluffs.includes('drunk') && g.bluffs.length === 3, 'usable bluffs');
+    ok(red.length === (p.roles.includes('fortuneteller') ? 1 : 0) && red.every(s => !R.isEvil(s)), 'one good red herring');
+  }
+  ok(!R.checkPicked(7, ['chef', 'empath', 'monk', 'saint', 'butler', 'baron', 'imp'], 1), 'baron: 3/2/1/1 for seven');
+}
+{ // 顺序
+  const r = tb(TB7);
+  ok(R.stepsOf(r.game).map(s => s.id).join() === 'dusk,minioninfo,demoninfo,poisoner,washerwoman,empath,fortuneteller,dawn', 'tb first night');
+  r.game.night = 2;
+  ok(R.stepsOf(r.game).map(s => s.id).join() === 'dusk,poisoner,monk,imp,empath,fortuneteller,dawn', 'tb other nights');
+}
+{ // 首夜信息
+  const r = tb(TB7), g = r.game;
+  doStep(r, 'poisoner', ['p7']);
+  const w = doStep(r, 'washerwoman'), t = told(r, 'p1')[0];
+  ok(t.seats.length === 2 && !t.seats.includes('p1') && t.seats.some(x => seat(r, +x.slice(1)).role === t.roles[0]) && ROLE[t.roles[0]].team === 'town', 'washerwoman told the truth');
+  ok(w.acts[0].label === planStep(tbSame(r), step(r, 'washerwoman')).acts[0].label, 'the suggestion does not jump between renders');
+  doStep(r, 'empath'); ok(told(r, 'p2')[0].text === '0 人', 'empath 0');
+  R.mark(g, 'p4', '占卜师:干扰项');
+  doStep(r, 'fortuneteller', ['p4', 'p1']); ok(told(r, 'p3')[0].text === '有恶魔', 'red herring reads as demon');
+}
+function tbSame(r) { return { ...r.game, done: {} }; }
+{ // 中毒的信息是假的，而且不会碰巧说中
+  for (let i = 0; i < 60; i++) {
+    const r = tb(TB7); R.mark(r.game, 'p1', '投毒者:中毒');
+    const p = pairFor(r.game, step(r, 'washerwoman'), seat(r, 1));
+    ok(p.fake && !p.seats.some(x => seat(r, +x.slice(1)).role === p.role), 'poisoned washerwoman gets something false');
+  }
+  const r = tb(['librarian', 'chef', 'imp', 'poisoner', 'spy', 'monk', 'mayor']);
+  doStep(r, 'librarian'); ok(told(r, 'p1')[0].text === '这局没有外来者', 'no outsiders');
+  const c = doStep(r, 'chef'); ok(told(r, 'p2')[0].text === '2 对', 'three evil in a row are two pairs');
+  ok(c.note.includes('间谍'), 'the spy may register as good');
+  doStep(r, 'spy'); ok(told(r, 'p5')[0].grim.length === 7 && told(r, 'p5')[0].grim[2].role === 'imp', 'spy sees the grimoire');
+}
+{ // 酒鬼
+  const r = tb(['drunk', 'chef', 'imp', 'poisoner', 'recluse', 'monk', 'mayor']); seat(r, 1).shown = 'empath';
+  const st = step(r, 'empath'), plan = planStep(r.game, st);
+  ok(plan.holder.id === 'p1' && plan.off === '醉酒' && !plan.acts.some(a => a.main), 'the drunk is woken as an empath, no gold answer');
+  ok(noteFor(r.game, { id: 'dusk' }).includes('共情者'), 'the storyteller is told what the drunk thinks');
+  r.game.night = 2; r.game.executedId = 'p1'; r.game.diedToday = ['p1']; dead(r, 1); seat(r, 2).role = 'undertaker';
+  doStep(r, 'undertaker'); ok(told(r, 'p2')[0].roles[0] === 'drunk', 'the undertaker sees the drunk');
+}
+{ // 共情者跳过死人和今晚刚死的人
+  const r = tb(['empath', 'monk', 'imp', 'poisoner', 'chef', 'saint', 'soldier'], 2); dead(r, 2);
+  doStep(r, 'empath'); ok(told(r, 'p1')[0].text === '1 人', 'skips the dead');
+  const q = tb(['empath', 'monk', 'imp', 'poisoner', 'chef', 'saint', 'soldier'], 2);
+  doStep(q, 'imp', ['p2']); doStep(q, 'empath'); ok(told(q, 'p1')[0].text === '1 人', 'skips tonight’s victim');
+}
+{ // 小恶魔：士兵、僧侣、守鸦人、镇长
+  const kill = (r, id) => { const p = doStep(r, 'imp', [id]); return [dawnGuess(r.game).died.join(), p]; };
+  ok(kill(tb(TB7, 2), 'p7')[0] === '', 'soldier lives');
+  const p = tb(TB7, 2); R.mark(p.game, 'p7', '投毒者:中毒'); ok(kill(p, 'p7')[0] === 'p7', 'a poisoned soldier dies');
+  const m = tb(TB7, 2); doStep(m, 'monk', ['p2']); ok(kill(m, 'p2')[0] === '', 'the monk protects');
+  R.dawn(m, [], []); ok(!R.hasMark(seat(m, 2), '保护'), 'protection ends at dawn');
+  const o = tb(TB7, 2); R.mark(o.game, 'p5', '投毒者:中毒'); ok(kill(o, 'p2')[0] === '', 'a poisoned imp kills nobody');
+  const v = tb(['ravenkeeper', 'empath', 'imp', 'poisoner', 'monk', 'chef', 'mayor'], 2);
+  ok(planStep(v.game, step(v, 'ravenkeeper')).hint, 'ravenkeeper sleeps unless he dies');
+  kill(v, 'p1'); ok(!planStep(v.game, step(v, 'ravenkeeper')).hint, 'now he wakes');
+  doStep(v, 'ravenkeeper', ['p3']); ok(told(v, 'p1')[0].roles[0] === 'imp', 'and learns the role');
+  const y = tb(['ravenkeeper', 'empath', 'imp', 'poisoner', 'monk', 'chef', 'mayor'], 2);
+  const [, plan] = kill(y, 'p7'); ok(plan.acts.some(a => a.tap) && plan.acts.length === 3, 'the mayor can bounce');
+}
+{ // 传位
+  const r = tb(['chef', 'empath', 'imp', 'poisoner', 'monk', 'soldier', 'mayor'], 2), g = r.game;
+  R.mark(g, 'p1', '投毒者:中毒');
+  doStep(r, 'imp', ['p3']);
+  ok(seat(r, 4).role === 'imp' && !seat(r, 1).rem.length && told(r, 'p4')[0].roles[0] === 'imp', 'a minion becomes the imp, his poison ends');
+  ok(dawnRows(g)[0].why.includes('传给'), 'dawn explains it');
+  R.redoStep(r, 'imp'); ok(seat(r, 4).role === 'poisoner' && !R.hasMark(seat(r, 3), '死亡'), 'redo gives the role back');
+  doStep(r, 'imp', ['p3']);
+  R.dawn(r, ['p3'], []); ok(!R.endHint(g), 'the game goes on');
+  R.dusk(r); ok(planStep(g, step(r, 'imp')).holder.id === 'p4', 'the new imp is the one who wakes');
+  const s = tb(['chef', 'empath', 'imp', 'poisoner', 'scarletwoman', 'soldier', 'mayor', 'monk', 'saint', 'virgin'], 2);
+  doStep(s, 'imp', ['p3']); ok(seat(s, 5).role === 'imp' && seat(s, 4).role === 'poisoner', 'the scarlet woman goes first');
+}
+const hang = (r, id) => { r.game.phase = 'day'; r.game.block = { id, votes: 4 }; R.execute(r, true); };
+{ // 红唇女郎
+  const S = ['chef', 'empath', 'imp', 'scarletwoman', 'monk', 'soldier', 'undertaker'];
+  const r = tb(S, 2), g = r.game; hang(r, 'p3');
+  ok(seat(r, 4).role === 'imp' && seat(r, 4).shown === 'scarletwoman' && !R.endHint(g), 'she takes over, her phone does not say so yet');
+  R.dusk(r); ok(step(r, 'scarletwoman'), 'she is told tonight');
+  finishStep(r, step(r, 'scarletwoman'), null);
+  ok(!seat(r, 4).shown && told(r, 'p4')[0].roles[0] === 'imp' && !step(r, 'scarletwoman'), 'even when the step is skipped');
+  const q = tb(S, 2); dead(q, 1, 2, 5); hang(q, 'p3'); ok(R.endHint(q.game).winner === 'good', 'not with four alive');
+  const x = tb(S, 2); R.mark(x.game, 'p4', '投毒者:中毒'); hang(x, 'p3'); ok(R.endHint(x.game).winner === 'good', 'not when poisoned');
+}
+{ // 圣徒、镇长
+  const S = ['saint', 'mayor', 'imp', 'poisoner', 'chef', 'monk', 'soldier'];
+  const r = tb(S, 2); hang(r, 'p1'); ok(R.endHint(r.game).winner === 'evil', 'saint executed');
+  const q = tb(S, 2); R.mark(q.game, 'p1', '投毒者:中毒'); hang(q, 'p1'); ok(!R.endHint(q.game), 'a poisoned saint is safe to hang');
+  const m = tb(S, 3); dead(m, 1, 4, 5, 6); m.game.phase = 'day';
+  ok(R.endHint(m.game).hold, 'the mayor is about to win'); R.dusk(m); ok(R.endHint(m.game).winner === 'good', 'the mayor wins');
+}
+{ // 贞洁者
+  const V = ['virgin', 'chef', 'imp', 'spy', 'saint', 'monk', 'soldier'];
+  const r = tb(V, 2), g = r.game; g.phase = 'day';
+  R.nominate(r, 'p2', 'p1'); ok(g.vote.virgin === 'hit', 'a townsfolk nominated her');
+  R.cancelVote(r); ok(!R.hasMark(seat(r, 1), '能力已用'), 'cancelling gives it back');
+  R.nominate(r, 'p2', 'p1'); R.virginStrike(r);
+  ok(seat(r, 2).dead && g.executed && !seat(r, 1).dead && R.nominateError(g, 'p3', 'p5'), 'the nominator is executed, no more nominations');
+  const q = tb(V, 2); q.game.phase = 'day'; R.nominate(q, 'p5', 'p1'); ok(q.game.vote.virgin === 'no' && R.hasMark(seat(q, 1), '能力已用'), 'an outsider uses it up');
+  const s = tb(V, 2); s.game.phase = 'day'; R.nominate(s, 'p4', 'p1'); ok(s.game.vote.virgin === 'spy', 'spy: storyteller decides');
+}
+{ // 猎手
+  const S = ['slayer', 'chef', 'imp', 'spy', 'recluse', 'monk', 'soldier'];
+  const r = tb(S, 2), g = r.game; g.phase = 'day';
+  R.shoot(r, 'p2', 'p3'); ok(!R.shotPlan(g).hit, 'a bluffer does nothing'); R.endShot(r, false);
+  throws(() => R.shoot(r, 'p2', 'p3'), 'once per game');
+  R.shoot(r, 'p1', 'p3'); ok(R.shotPlan(g).hit, 'the slayer hits'); R.endShot(r, true);
+  ok(R.endHint(g).winner === 'good' && !g.executed, 'the demon is dead, nobody was executed');
+  ok(g.log.filter(l => l.pub).every(l => !l.t.includes('厨师')), 'public log leaks no role');
+  const q = tb(S, 2); q.game.phase = 'day'; R.shoot(q, 'p1', 'p5'); ok(R.shotPlan(q.game).maybe, 'recluse: storyteller decides');
+}
+{ // 毒到第二天黄昏
+  const r = tb(TB7, 2); doStep(r, 'poisoner', ['p7']);
+  R.dawn(r, [], []); ok(R.offOf(r.game, seat(r, 7)) === '中毒', 'poisoned all day');
+  R.dusk(r); ok(!R.offOf(r.game, seat(r, 7)), 'gone at dusk');
 }
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);
