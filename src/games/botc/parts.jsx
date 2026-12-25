@@ -96,46 +96,38 @@ export function Nav({ tabs, tab, setTab }) {
   );
 }
 
-/** 按住才显示，松手（或切走）就盖上。 */
-export function Hold({ children, label = '按住看身份', cover, onSeen }) {
+/** 按住才显示，松手（或切走）就盖上。和双身份狼人一样：就在这张牌上翻开，不盖住整个屏幕。
+ *  内容比牌高时从牌的位置往上长出来，压在上面的东西之上。 */
+export function Hold({ label = '按住看身份', cover, onSeen }) {
   const [on, setOn] = useState(false);
-  const ref = useRef(null);
-  const [keep, setKeep] = useState(0);
   const off = () => setOn(false);
   useEffect(() => {
     if (!on) return undefined;
     window.addEventListener('pointerup', off); window.addEventListener('pointercancel', off); window.addEventListener('blur', off); document.addEventListener('visibilitychange', off);
     return () => { window.removeEventListener('pointerup', off); window.removeEventListener('pointercancel', off); window.removeEventListener('blur', off); document.removeEventListener('visibilitychange', off); };
   }, [on]);
-  const show = () => {
-    const el = ref.current, app = el?.closest('.bt');
-    if (cover && el && app) setKeep(app.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 10);
-    setOn(true);
-    onSeen?.();
-  };
+  const show = e => { e.preventDefault?.(); setOn(true); onSeen?.(); };
   return (
-    <>
-      {on && cover && <div className="cover" style={{ '--keep': `${keep}px` }}>{cover}</div>}
-      <button ref={ref} className={`hold ${on ? 'on' : ''}`} style={on && cover ? { zIndex: 6, position: 'relative' } : undefined} data-testid="hold"
-        onPointerDown={show} onContextMenu={e => e.preventDefault()}
-        onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); show(); } }} onKeyUp={off} onBlur={off}>
-        {on && !cover ? children : <><G n="card" s={4} /><span>{on ? '松手就盖上' : label}</span></>}
-      </button>
-    </>
+    <div className={`hold ${on ? 'on' : ''}`} role="button" tabIndex={0} aria-pressed={on} data-testid="hold"
+      onPointerDown={show} onContextMenu={e => e.preventDefault()}
+      onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); show(e); } }} onKeyUp={off} onBlur={off}>
+      <span className="backs" aria-hidden><span className="cardback" /><span className="cardback" /></span>
+      <span className="holdtxt"><span>{label}</span><span className="s12 dim">松手就会盖上，旁边的人看不到</span></span>
+      {on && <div className="cover">{cover}</div>}
+    </div>
   );
 }
 
-/** align：莽夫换过阵营时用。 */
+/** align：莽夫换过阵营时用。按住看身份时翻开的那张牌。 */
 export function RoleFace({ id, align }) {
   const r = ROLE[id];
   const evil = align ? align === 'evil' : isBadTeam(r.team);
   return (
-    <>
-      <span className={`tok xl ${evil ? 'bad' : ''}`}><RoleIcon id={id} scale={5} /></span>
-      <h1 className={`s48 ${toneOf(id)}`} style={{ marginTop: 12 }}>{r.name}</h1>
-      <span className="s24">{TEAMS[r.team].label} · {evil ? '邪恶' : '善良'}阵营</span>
-      <p className="s24" style={{ textAlign: 'left', lineHeight: '34px' }}>{r.ability}</p>
-    </>
+    <div className="face-card">
+      <div className="hrow"><span className={`tok ${evil ? 'bad' : ''}`} style={{ width: 72, height: 72 }}><RoleIcon id={id} scale={2.5} /></span>
+        <div style={{ textAlign: 'left' }}><div className={`s36 ${toneOf(id)}`}>{r.name}</div><div>{TEAMS[r.team].label} · {evil ? '邪恶' : '善良'}阵营</div></div></div>
+      <p style={{ textAlign: 'left', lineHeight: '28px' }}>{r.ability}</p>
+    </div>
   );
 }
 
