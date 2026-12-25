@@ -99,10 +99,15 @@ export function LogView({ g, all, myId, back }) {
 /** 说书人给过我的信息 + 我自己选过谁。 */
 function Clues({ g, myId }) {
   const ms = g.chats.filter(m => m.ch === `dm:${myId}` && (m.kind === 'info' || m.kind === 'answer'));
-  if (!ms.length) return <span className="s24">还没有线索</span>;
+  if (!ms.length) {
+    const me = g.seats.find(x => x.id === myId), r = me && ROLE[me.shown || me.role];
+    const passive = r && !r.first && !r.other;
+    return <div><div className="s24">还没有线索</div>{passive && <div className="dim" style={{ marginTop: 6 }}>{r.name}夜里不会被叫醒，说书人一般不会单独给你信息。</div>}</div>;
+  }
   return (
-    <div style={{ alignSelf: 'stretch', textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 10, overflow: 'hidden' }}>
-      {ms.slice(-8).map(m => (
+    // 全部线索，最新的在上面（和记录一样）；太多就在牌里滚动
+    <div className="clues">
+      {[...ms].reverse().map(m => (
         <div key={m.id} className="note"><div className="dim">第 {m.night} {m.phase === 'day' ? '天' : '夜'}，{m.kind === 'info' ? '说书人告诉我' : '我选了'}</div>
           {m.kind === 'info' ? <InfoLines g={g} lines={m.lines} /> : <span>{answerText(g, m)}</span>}</div>
       ))}
