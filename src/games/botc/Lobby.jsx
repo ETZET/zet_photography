@@ -23,7 +23,7 @@ function Waiting({ room, myId, leave }) {
   const side = d => { const i = (me + d + n) % n; return `${i + 1} ${ps[i].name}`; };
   return (
     <Screen tone="night" data-testid="waiting">
-      <Bar title={<>房间 <span className="gold" data-testid="room-code">{room.code}</span></>}><Stat label="已加入">{n} 人</Stat><More onClick={leave} /></Bar>
+      <Bar title={<>房间 <span className="gold" data-testid="room-code">{room.code}</span></>}><Stat label="已加入">{room.config?.count ? `${n} / ${room.config.count}` : n} 人</Stat><More onClick={leave} /></Bar>
       {n >= MIN_SEATS ? <Ring seats={ps} look={p => ({ me: p.id === myId, sub: p.id === myId ? '我' : '' })}><span>你坐</span><span className="s72 gold">{me + 1} 号</span></Ring>
         : <div className="body" style={{ alignItems: 'center', justifyContent: 'center' }}><span>你坐</span><span className="s72 gold">{me + 1} 号</span><span className="dim">{ps.map((p, i) => `${i + 1} ${p.name}`).join('、')}</span></div>}
       <div className="dock last">
@@ -38,15 +38,19 @@ function Waiting({ room, myId, leave }) {
 function Host({ room, update, busy, leave }) {
   const confirm = useConfirm();
   const ps = seatPlayers(room), n = ps.length;
-  const { picked = [], shift = 1 } = room.config || {};
+  const { picked = [], shift = 1, count } = room.config || {};
+  // 说书人可以先定人数、排好阵容，再等人进来；没定就跟着实际人数走
+  const size = count || Math.max(MIN_SEATS, Math.min(MAX_SEATS, n));
+  const [plan, setPlan] = useState(!!count || picked.length > 0);
   const [copied, setCopied] = useState(false);
   const [sel, setSel] = useState(null); // 点一个玩家，再点另一个 = 换座
   const [info, setInfo] = useState(null);
-  const base = SETUP[Math.max(MIN_SEATS, Math.min(MAX_SEATS, n))];
-  const want = counts(Math.max(MIN_SEATS, Math.min(MAX_SEATS, n)), picked, shift);
+  const base = SETUP[size];
+  const want = counts(size, picked, shift);
   const have = TEAM_ORDER.map(t => picked.filter(id => ROLE[id].team === t).length);
-  const err = checkPicked(n, picked, shift);
+  const err = checkPicked(size, picked, shift) || (n < size ? `阵容好了，等 ${size - n} 人进来` : n > size ? `多了 ${n - size} 人，先改人数` : '');
   const setCfg = patch => update(r => { r.config = { picked: [], shift: 1, ...r.config, ...patch }; return r; });
+  const step = d => update(r => { const c = { picked: [], shift: 1, ...r.config }; const now = c.count || Math.max(MIN_SEATS, Math.min(MAX_SEATS, seatPlayers(r).length)); r.config = { ...c, count: Math.max(MIN_SEATS, Math.min(MAX_SEATS, now + d)) }; return r; });
   const copy = async () => {
     try { await navigator.clipboard.writeText(roomLink('botc', room.code)); setCopied(true); setTimeout(() => setCopied(false), 1500); } catch { await confirm({ title: '复制不了，请手动复制', body: roomLink('botc', room.code), ok: '好' }); }
   };
@@ -58,17 +62,18 @@ function Host({ room, update, busy, leave }) {
   };
   const kick = async () => { if (await confirm({ title: `请 ${chosen.name} 离开？`, ok: '移出', tone: 'danger' })) { update(r => { r.players = r.players.filter(x => x.id !== chosen.id); return r; }); setSel(null); } };
   const toggle = id => { setInfo(id); setCfg({ picked: picked.includes(id) ? picked.filter(x => x !== id) : [...picked, id] }); };
-  const invite = <button className={`btn ${n < MIN_SEATS ? 'go big w' : 'sm'}`} onClick={copy}><G n={copied ? 'check' : 'link'} s={n < MIN_SEATS ? 3 : 2} />{copied ? '已复制' : n < MIN_SEATS ? '复制邀请链接' : '邀请'}</button>;
+  const big = n < MIN_SEATS && !plan;
+  const invite = <button className={`btn ${big ? 'go big w' : 'sm'}`} onClick={copy}><G n={copied ? 'check' : 'link'} s={big ? 3 : 2} />{copied ? '已复制' : big ? '复制邀请链接' : '邀请'}</button>;
   const seats = <div className="g4">{ps.map((p, i) => <button key={p.id} className={`pl ${sel === p.id ? 'on' : ''}`} aria-pressed={sel === p.id} data-testid={`lobby-seat-${i + 1}`} onClick={() => tapSeat(p)}><span className="gold">{i + 1}</span> {p.name}</button>)}</div>;
-  const seatHint = chosen ? <div className="hrow"><span className="grow">再点一个人，和 {chosen.name} 换座位</span><button className="btn sm red" onClick={kick}>移出</button></div> : <span className="dim">{n} 名玩家，按坐的顺序排。点两个人可以换座位</span>;
+  const seatHint = chosen ? <div className="hrow"><span className="grow">再点一个人，和 {chosen.name} 换座位</span><button className="btn sm red" onClick={kick}>移出</button></div> : <span className="dim">{n ? `${n} 名玩家，按坐的顺序排。点两个人可以换座位` : '还没有人进来。阵容可以先排好'}</span>;
 
-  if (n < MIN_SEATS) return (
+  if (big) return (
     <Screen tone="night" data-testid="lobby-host">
       <Bar title="等玩家进来"><More onClick={leave} /></Bar>
       <div className="body" style={{ alignItems: 'center', justifyContent: 'center' }}>
         <span className="dim">房间号</span><span className="gold" data-testid="room-code" style={{ fontSize: 96, lineHeight: 1, letterSpacing: 8, paddingLeft: 8 }}>{room.code}</span>{invite}<span className="dim">发到群里，大家点开就能加入</span>
       </div>
-      <div className="dock last">{n > 0 && <>{seatHint}{seats}</>}<button className="btn w" disabled>还差 {MIN_SEATS - n} 人，就能选角色</button></div>
+      <div className="dock last">{n > 0 && <>{seatHint}{seats}</>}<button className="btn w" data-testid="plan" onClick={() => setPlan(true)}>先定人数，排阵容</button></div>
     </Screen>
   );
   const flex = picked.includes('godfather');
@@ -76,7 +81,14 @@ function Host({ room, update, busy, leave }) {
     <Screen tone="night" data-testid="lobby-host">
       <Bar title={<>房间 <span className="gold" data-testid="room-code">{room.code}</span></>}>{invite}<More onClick={leave} /></Bar>
       <div className="body">
-        {seatHint}{seats}
+        {seatHint}{n > 0 && seats}
+        <div className="hrow" style={{ padding: '6px 6px 6px 12px', background: '#221a3c' }}>
+          <span className="grow" style={{ lineHeight: '25px' }}>按几个人排<br /><span className={n > size ? 'gold' : 'dim'}>{n > size ? `来了 ${n} 人` : n < size ? `还差 ${size - n} 人` : '人齐了'}</span></span>
+          {count && n >= MIN_SEATS && n <= MAX_SEATS && n !== size && <button className="btn sm go" data-testid="count-fit" onClick={() => setCfg({ count: null })}>改成 {n} 人</button>}
+          <button className="btn sm" aria-label="少一个人" data-testid="count-less" disabled={size <= MIN_SEATS} onClick={() => step(-1)}>−</button>
+          <span className="s24" data-testid="count" aria-live="polite" style={{ minWidth: 30, textAlign: 'center' }}>{size}</span>
+          <button className="btn sm" aria-label="多一个人" data-testid="count-more" disabled={size >= MAX_SEATS} onClick={() => step(1)}>+</button>
+        </div>
         {flex && <div className="hrow" style={{ padding: '6px 6px 6px 12px', background: '#4a3a12' }}><RoleIcon id="godfather" scale={1.5} /><span className="grow">教父：外来者 {want[1] - base[1] > 0 ? '+1' : '−1'}</span>{base[1] > 0 ? <button className="btn sm" onClick={() => setCfg({ shift: -shift })}><G n="swap" />换</button> : <span className="dim">这个人数只能 +1</span>}</div>}
         {TEAM_ORDER.map((t, i) => <div key={t}>
           <div className="hrow" style={{ marginBottom: 6 }}><span className={`grow ${isBadTeam(t) ? 'evil' : 'good'}`}>{TEAMS[t].label}</span><span style={{ color: have[i] === want[i] ? '#8fe084' : '#f5c542' }}>{have[i]} / {want[i]}</span></div>
@@ -86,7 +98,7 @@ function Host({ room, update, busy, leave }) {
       <div className="dock last">
         <div className="peek">{info ? <><span className={isBadTeam(ROLE[info].team) ? 'evil' : 'good'}>{ROLE[info].name}</span> {ROLE[info].ability}</> : <span className="dim">点角色选上或拿掉，能力会显示在这里</span>}</div>
         <div className="g4" style={{ textAlign: 'center' }}>{TEAM_ORDER.map((t, i) => <div key={t} style={{ lineHeight: 1.25 }}><div className={isBadTeam(t) ? 'evil' : 'good'}>{TEAMS[t].label}</div><div className="s24" style={{ color: have[i] === want[i] ? '#8fe084' : '#f5c542' }}>{have[i]} / {want[i]}</div></div>)}</div>
-        <div className="acts"><button className="btn" data-testid="random" onClick={() => { const p = randomPick(n); setInfo(null); setCfg({ picked: p.roles, shift: p.shift }); }}><G n="dice" s={3} />随机</button><button className="btn go grow" data-testid="start" disabled={!!err || busy} onClick={() => update(r => startGame(r))}>{err || '发身份，开局'}</button></div>
+        <div className="acts"><button className="btn" data-testid="random" onClick={() => { const p = randomPick(size); setInfo(null); setCfg({ picked: p.roles, shift: p.shift }); }}><G n="dice" s={3} />随机</button><button className="btn go grow" data-testid="start" disabled={!!err || busy} onClick={() => update(r => startGame(r))}>{err || '发身份，开局'}</button></div>
       </div>
     </Screen>
   );

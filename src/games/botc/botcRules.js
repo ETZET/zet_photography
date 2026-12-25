@@ -336,7 +336,7 @@ export function dusk(r) {
   if (!g.executed) addLog(g, { pub: true, icon: 'g:heart', t: '没有人被处决' });
   g.chats.forEach(m => { if (asks(m) && !closed(m) && m.role !== 'moonchild') m.expired = true; });
   if (g.minstrel && g.night >= g.minstrel) { unmarkAll(g, '吟游诗人:全员醉酒'); g.minstrel = null; }
-  delete g.undo;
+  delete g.undo; delete g.voteUndo;
   g.phase = 'night'; g.night += 1; g.goonBy = null; g.snaps = {};
   g.done = {}; g.vote = null; g.block = null; g.lastNight = null;
   g.seats.forEach(s => {
@@ -371,6 +371,7 @@ export function nominate(r, by, nominee) {
   if (!seatOf(g, nominee)) throw new Error('没有这个座位');
   delete g.undo;
   g.noms.by.push(by); g.noms.of.push(nominee);
+  delete g.voteUndo;
   g.vote = { by, nominee, yes: [] };
   return r;
 }
@@ -383,6 +384,19 @@ export function raiseHand(r, id, up, of) {
   if (!s || !canVote(s)) throw new Error('你没有票了');
   g.vote.yes = g.vote.yes.filter(x => x !== id);
   if (up) g.vote.yes.push(id);
+  return r;
+}
+
+/** 结束投票点早了：还没有别的提名、处决、入夜之前，可以接着投。 */
+export const canReopenVote = g => g.phase === 'day' && !g.result && !g.vote && !g.executed && !!g.voteUndo;
+export function reopenVote(r) {
+  const g = r.game;
+  if (!canReopenVote(g)) throw new Error('已经不能接着投了');
+  const u = g.voteUndo;
+  g.vote = u.vote; g.block = u.block || null;
+  g.seats.forEach(s => { if (s.dead && u.spent.includes(s.id)) s.ghost = true; });
+  g.log = g.log.filter(l => l.k !== u.k);
+  delete g.voteUndo;
   return r;
 }
 
@@ -403,11 +417,14 @@ export function closeVote(r) {
   if (!v) return r;
   const n = v.yes.length, floor = threshold(g), top = g.block?.votes || 0;
   let out = '不够', tone = '';
+  const before = g.block, k = rid();
   if (n >= floor && n > top) { g.block = { id: v.nominee, votes: n }; out = '上台'; tone = 'gold'; }
   else if (n >= floor && n === top) { g.block = { id: null, votes: n }; out = '平票，台上没人'; }
-  g.seats.forEach(s => { if (s.dead && v.yes.includes(s.id)) s.ghost = false; });
+  const spent = g.seats.filter(s => s.dead && s.ghost && v.yes.includes(s.id)).map(s => s.id);
+  g.seats.forEach(s => { if (spent.includes(s.id)) s.ghost = false; });
   const hands = g.seats.filter(s => v.yes.includes(s.id)).map(s => noOf(g, s.id));
-  addLog(g, { pub: true, icon: 'g:scale', t: `${tagOf(g, v.by)} 提名 ${tagOf(g, v.nominee)}`, v: `${n} 票，${out}`, tone, sub: hands.length ? `举手：${hands.join('、')} 号` : '没有人举手' });
+  g.voteUndo = { k, vote: v, block: before, spent, n, out };
+  addLog(g, { k, pub: true, icon: 'g:scale', t: `${tagOf(g, v.by)} 提名 ${tagOf(g, v.nominee)}`, v: `${n} 票，${out}`, tone, sub: hands.length ? `举手：${hands.join('、')} 号` : '没有人举手' });
   g.vote = null;
   return r;
 }
@@ -419,6 +436,7 @@ export function execute(r, dies) {
   const id = g.block.id;
   const s = seatOf(g, id), already = s.dead, minstrel = g.seats.some(x => x.role === 'minstrel' && x.id !== id && works(g, x));
   const mastermind = g.seats.some(x => x.role === 'mastermind' && x.id !== id && works(g, x));
+  delete g.voteUndo;
   g.executed = true;
   g.executedId = id;
   if (dies) {
@@ -435,7 +453,7 @@ export function execute(r, dies) {
 
 export function finish(r, winner, why) {
   const g = r.game;
-  delete g.undo; delete g.dawn;
+  delete g.undo; delete g.dawn; delete g.voteUndo;
   g.vote = null;
   g.chats.forEach(m => { if (asks(m) && !closed(m)) m.expired = true; });
   g.result = { winner, why };

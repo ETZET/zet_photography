@@ -59,6 +59,15 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await dm.getByRole('button', { name: '当说书人' }).click();
     const code = (await dm.getByTestId('room-code').textContent())!.trim();
     await shot(dm, '02-empty');
+    // the storyteller fixes the head count and the line-up before anyone is here
+    await dm.getByTestId('plan').click();
+    await expect(dm.getByTestId('count')).toHaveText('5');
+    await dm.getByTestId('count-more').click(); await expect(dm.getByTestId('count')).toHaveText('6');
+    await dm.getByTestId('count-more').click(); await expect(dm.getByTestId('count')).toHaveText('7');
+    for (const x of PICK) await dm.getByTestId(`role-${x}`).click();
+    await expect(dm.getByTestId('start')).toHaveText('阵容好了，等 7 人进来');
+    await expect(dm.getByTestId('start')).toBeDisabled();
+    await shot(dm, '02b-plan');
     for (let i = 0; i < pl.length; i++) {
       await pl[i].goto(`/game/botc/${code}?local=1`);
       if (!i) await shot(pl[0], '03-join');
@@ -75,8 +84,10 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await dm.getByTestId('lobby-seat-1').click(); await dm.getByTestId('lobby-seat-2').click();
     await settle(pages);
 
-    await expect(dm.getByTestId('start')).toBeDisabled();
-    for (const r of PICK) await dm.getByTestId(`role-${r}`).click();
+    // more people than planned: say so, and follow the room in one tap
+    await dm.getByTestId('count-less').click();
+    await expect(dm.getByTestId('start')).toBeDisabled(); await shot(dm, '04b-too-many');
+    await dm.getByTestId('count-fit').click(); await expect(dm.getByTestId('count')).toHaveText('7');
     await expect(dm.getByTestId('start')).toHaveText('发身份，开局');
     await shot(dm, '05-lobby');
     await dm.getByTestId('start').click();
@@ -164,11 +175,17 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await expect(dm.getByTestId('vote-count')).toHaveText('2');
     await shot(dm, '18-vote'); await shot(phone('grandmother'), '19-vote-phone');
     await dm.getByTestId('vote-close').click();
+    await expect(dm.getByTestId('vote-reopen')).toBeVisible(); await shot(dm, '19b-reopen');
+    await dm.getByTestId('vote-reopen').click();
+    await expect(dm.getByTestId('vote-count')).toHaveText('2');
+    await dm.getByTestId('vote-close').click();
     await expect(dm.getByTestId('execute')).toHaveCount(0);
     // the same person cannot nominate twice
     await seatBtn(nominator, 'po').click();
     await expect(nominator.getByTestId('nominate')).toBeDisabled();
-    await dm.getByTestId('dusk').click();
+    await dm.getByTestId('dusk').click(); await shot(dm, '19c-dusk');
+    await dm.getByRole('button', { name: '留在白天' }).click(); await expect(dm.getByTestId('day')).toBeVisible();
+    await dm.getByTestId('dusk').click(); await dm.getByRole('button', { name: '入夜', exact: true }).click();
     await settle(pages);
 
     // --- night 2: everyone skips except the lunatic and the demon
@@ -304,7 +321,8 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await dm.getByTestId('execute').click(); await shot(dm, '33-exec');
     await dm.getByTestId('exec-die').click();
     await dm.getByTestId('end-hint').click(); await shot(dm, '34-end');
-    await dm.getByTestId('finish').click();
+    await dm.getByTestId('finish').click(); await shot(dm, '34b-finish');
+    await dm.getByRole('button', { name: '公布', exact: true }).click();
     for (const p of pages) await expect(p.getByTestId('result')).toContainText('善良获胜');
     await shot(pl[0], '35-result');
     await dm.getByTestId('again').click();

@@ -283,6 +283,7 @@ for (let k = 0; k < GAMES; k++) {
       R.nominate(r, by, of);
       g.seats.filter(R.canVote).forEach(s => { if (Math.random() < 0.6) R.raiseHand(r, s.id, true); });
       R.closeVote(r);
+      if (Math.random() < 0.2) { R.reopenVote(r); R.closeVote(r); }
     }
     R.execute(r, Math.random() < 0.85);
     const e = R.endHint(g);
@@ -321,6 +322,17 @@ for (let k = 0; k < GAMES; k++) {
   R.takeSeat(r, 'a-new', 'p3');
   ok(r.game.seats[2].id === 'a-new' && r.players[3].id === 'a-new' && !r.claims.length, 'seat moved');
   ok(r.game.chats.some(m => m.ch === R.pmKey('a-new', 'p5')) && R.popupFor(r.game, 'a-new') && !JSON.stringify(r).includes('"p3"'), 'chats follow');
+}
+// --- a vote closed too early can go on
+{
+  const r = room(SEVEN); R.dawn(r, ['p6'], []);
+  R.nominate(r, 'p1', 'p2'); ['p6', 'p3', 'p4', 'p5'].forEach(id => R.raiseHand(r, id, true));
+  const logs = r.game.log.length;
+  R.closeVote(r); ok(!seat(r, 6).ghost && r.game.block.id === 'p2' && R.canReopenVote(r.game), 'closed');
+  R.reopenVote(r); ok(seat(r, 6).ghost && !r.game.block && r.game.vote.yes.length === 4 && r.game.log.length === logs, 'reopened exactly');
+  R.closeVote(r); R.nominate(r, 'p3', 'p4'); R.closeVote(r); R.reopenVote(r);
+  ok(r.game.block.id === 'p2', 'the earlier block is kept'); R.closeVote(r);
+  R.execute(r, true); ok(!R.canReopenVote(r.game), 'not after an execution'); throws(() => R.reopenVote(r), 'refused');
 }
 console.log(`${checks} checks, ${fails} failed`);
 process.exit(fails ? 1 : 0);

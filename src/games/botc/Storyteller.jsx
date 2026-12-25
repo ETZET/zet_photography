@@ -6,8 +6,8 @@ import { GENERIC_REMINDERS, ROLE, ROLES, TEAMS, shuffle } from './roles';
 import { RoleIcon } from './icons';
 import { WAKE, wakeRoleOf } from './wake';
 import {
-  aliveCount, canUndoDawn, canVote, cancelVote, closeVote, curStep, dawn, draftDawn, dusk, endHint, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
-  noOf, nominate, nominateError, raiseHand, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, takeSeat, teamOf, threshold, undoDawn, votesNeeded, wake,
+  aliveCount, canReopenVote, canUndoDawn, canVote, cancelVote, closeVote, curStep, dawn, draftDawn, dusk, endHint, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
+  noOf, nominate, nominateError, raiseHand, reopenVote, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, takeSeat, teamOf, threshold, undoDawn, votesNeeded, wake,
 } from './botcRules';
 import { REMINDER_GROUPS, dawnGuess, dawnRows, finishStep, guarded, holderOf, planStep, sendDemonInfo, skipHint } from './nightActs';
 import { Bar, More, Nav, Ring, RoleGroups, Screen, Stat, shortName, toneOf } from './parts';
@@ -261,7 +261,7 @@ function Day({ g, act, open }) {
   const picking = by !== null;
   const off = s => (by === '?' ? !!nominateError(g, s.id) : by ? g.noms.of.includes(s.id) : false);
   const night = async () => {
-    if (g.executed || !bl?.id || await confirm({ title: '不处决，直接入夜？', body: `${tagOf(g, bl.id)} 还在台上。`, ok: '入夜' })) act(dusk);
+    if (g.executed || await confirm({ title: '不处决，直接入夜？', body: `${bl?.id ? `${tagOf(g, bl.id)} 还在台上。` : '今天没有人被处决。'}入夜后回不到白天。`, ok: '入夜', cancel: '留在白天' })) act(dusk);
   };
   return (
     <>
@@ -275,6 +275,7 @@ function Day({ g, act, open }) {
         {hint ? <div className="hrow"><span className="gold grow">{hint.why}{hint.hold ? '。' : '，可以结束这局了。'}</span>{!hint.hold && <button className="btn sm go" data-testid="end-hint" onClick={() => open({ k: 'end' })}>结束</button>}</div>
           : <div className="hrow"><span className="grow"><span className="gold">台上</span> {bl?.id ? `${tagOf(g, bl.id)}，${bl.votes} 票` : bl ? '平票，没有人' : '还没有人'}</span>{!g.executed && !picking && <button className="btn sm" onClick={() => setBy('?')}>代人提名</button>}</div>}
         {canUndoDawn(g) && !picking && <div className="hrow"><span className="grow">死讯已经显示在大家手机上</span><button className="btn sm" data-testid="dawn-undo" onClick={() => act(undoDawn)}>宣布错了</button></div>}
+        {canReopenVote(g) && !picking && <div className="hrow"><span className="grow">刚才投 {noOf(g, g.voteUndo.vote.nominee)} 号：{g.voteUndo.n} 票</span><button className="btn sm" data-testid="vote-reopen" onClick={() => act(reopenVote)}>接着投</button></div>}
         <div className="acts">
           <button className={`btn grow ${g.executed ? 'go' : ''}`} data-testid="dusk" onClick={night}><G n="moon" s={3} />{g.executed ? '入夜' : bl?.id ? '不处决' : '不处决，入夜'}</button>
           {bl?.id && !g.executed && <button className="btn red grow" data-testid="execute" onClick={() => open({ k: 'exec' })}>处决 {noOf(g, bl.id)} 号</button>}
@@ -334,7 +335,6 @@ function SeatPage({ id, g, act, open, close, chat }) {
           {WAKE[wr] && (night || s.role === 'moonchild') && <button className="btn go" onClick={() => { act(rr => wake(rr, id, wr, s.role)); close(); }}><G n="eye" s={3} />叫醒</button>}
           <button className="btn red" data-testid="kill" onClick={kill}><G n={s.dead ? 'heart' : 'skull'} s={3} />{s.dead ? '复活' : night ? (marked ? '取消死亡' : '标记死亡') : '死亡'}</button>
           <button className="btn" onClick={() => chat(id)}><G n="chat" s={3} />私聊</button>
-          <button className="btn" onClick={() => open({ k: 'show', id })}><G n="card" s={3} />给他看</button>
           {s.dead && <button className="btn" onClick={() => act(rr => { const x = seatOf(rr.game, id); x.ghost = !x.ghost; })}><G n="ghost" s={3} />{s.ghost ? '用掉他的票' : '还他一票'}</button>}
         </div>
         <span className="dim">标记（点一下加上或拿掉）</span>
@@ -393,6 +393,7 @@ function EndPage({ g, act, update, close, leave }) {
   const demons = g.seats.filter(isDemon);
   const WHY = { good: '恶魔死了', evil: '只剩两人活着' };
   const lobby = async () => { if (await confirm({ title: '不公布身份，直接回大厅？', ok: '回大厅', tone: 'danger' })) update(r => { r.phase = 'lobby'; r.game = null; return r; }); };
+  const end = async () => { if (await confirm({ title: `公布${w === 'good' ? '善良' : '邪恶'}获胜？`, body: '所有人的身份会公开，这局就结束了。', ok: '公布', cancel: '再等等' })) act(r => finish(r, w, hint?.winner === w ? hint.why : '')); };
   return (
     <>
       <Bar icon="scale" title="结束这局" close={close} />
@@ -400,7 +401,7 @@ function EndPage({ g, act, update, close, leave }) {
         <div className="note">{demons.map(s => `恶魔 ${tagOf(g, s.id)} ${trulyDead(s) ? '已经死了' : s.dead ? '是假死，其实还活着' : '还活着'}`).join('，')}，还有 {g.seats.filter(s => !trulyDead(s)).length} 人活着。{hint?.hold && <span className="gold"> {hint.why}。</span>}</div>
         <span className="s24">哪边赢了？</span>
         {[['good', '善良获胜', 'heart'], ['evil', '邪恶获胜', 'evil']].map(([k, l, ic]) => <button key={k} className={`cell ${w === k ? 'on' : ''} ${k === 'evil' ? 'bad' : ''}`} style={{ flexDirection: 'row', justifyContent: 'flex-start', gap: 16, padding: '0 18px', minHeight: 88 }} aria-pressed={w === k} data-testid={`win-${k}`} onClick={() => setW(k)}><G n={ic} s={5} /><span style={{ textAlign: 'left', lineHeight: '27px' }}><span className="s24">{l}</span><br />{hint?.winner === k ? hint.why : `通常是因为${WHY[k]}`}</span></button>)}
-        <button className="btn go big w" data-testid="finish" disabled={!w} onClick={() => act(r => finish(r, w, hint?.winner === w ? hint.why : ''))}>公布结果和身份</button>
+        <button className="btn go big w" data-testid="finish" disabled={!w} onClick={end}>公布结果和身份</button>
       </div>
       <div className="dock last"><span className="dim">其他</span><div className="acts"><button className="btn grow" onClick={lobby}>不公布，回大厅</button><button className="btn" onClick={leave}>离开房间</button></div></div>
     </>
