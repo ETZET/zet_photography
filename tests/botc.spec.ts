@@ -202,6 +202,15 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     // the same person cannot nominate twice
     await seatBtn(nominator, 'po').click();
     await expect(nominator.getByTestId('nominate')).toBeDisabled();
+    // fake identity: the storyteller makes the innkeeper think he is the sailor
+    await seatBtn(dm, 'innkeeper').click();
+    await dm.getByRole('button', { name: '换假身份' }).click();
+    await dm.getByTestId('role-sailor').click();
+    await expect(dm.getByText('夜里在水手的位置叫他')).toBeVisible();
+    await shot(dm, '19a-fake-role');
+    await dm.getByRole('button', { name: '保存' }).click();
+    await dm.getByRole('button', { name: '关闭' }).click();
+    await expect(dm.locator('.seat', { hasText: '以为水手' })).toHaveCount(1);
     await dm.getByTestId('dusk').click();
     await settle(pages);
     await shot(pl[0], '19c-dusk-news');
@@ -211,7 +220,20 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     for (let guard = 0; guard < 20; guard++) {
       if (await dm.getByTestId('dawn').isVisible()) break;
       const id = await step.getAttribute('data-step');
-      if (id === 'lunatic' || id === 'po') {
+      if (id === `as:${seats[at('innkeeper')].id}`) { // the fake sailor step, at the sailor's place
+        await expect(step).toContainText('水手（假）');
+        await shot(dm, '19d-fake-step');
+        await dm.getByTestId('step-wake').click();
+        const inn = phone('innkeeper');
+        await expect(inn.getByTestId('wake-pop')).toContainText('醉酒');
+        await seatBtn(inn, 'grandmother').click(); await inn.getByTestId('wake-ok').click();
+        await expect(step).toHaveAttribute('data-state', 'answer');
+        await expect(dm.getByTestId('step-main')).toContainText('不生效');
+        await main();
+      } else if (id === 'innkeeper') {
+        await expect(step).toContainText('以为自己是水手'); // the real step says skip
+        await dm.getByTestId('step-skip').click();
+      } else if (id === 'lunatic' || id === 'po') {
         await dm.getByTestId('step-wake').click();
         await seatBtn(phone(id), 'chambermaid').click();
         await phone(id).getByTestId('wake-ok').click();
@@ -273,7 +295,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await seatBtn(dm, 'lunatic').click(); await shot(dm, '29-seat');
     await dm.getByRole('button', { name: '全部…' }).click(); await shot(dm, '30-marks');
     await dm.getByRole('button', { name: '返回' }).click();
-    await dm.getByRole('button', { name: '换手机上显示' }).click(); await shot(dm, '31-change-role');
+    await dm.getByRole('button', { name: '换假身份' }).click(); await shot(dm, '31-change-role');
     await dm.getByRole('button', { name: '返回' }).click(); await dm.getByRole('button', { name: '关闭' }).click();
 
     // --- day 2: the dead player spends the last vote, the demon is executed

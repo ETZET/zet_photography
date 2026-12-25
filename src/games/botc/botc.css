@@ -150,6 +150,8 @@
 .bt .bluff { width: 54px; }
 .bt .dense .bluff { width: 36px; }
 
+.bt .fakewrap { position: relative; display: inline-flex; flex: none; }
+.bt .fakewrap .tag.mask { width: 22px; height: 22px; left: -8px; top: -6px; }
 /* ---- 长按看角色能力 ---- */
 .bt .ri { display: inline-flex; line-height: 0; }
 .bt [data-role], .bt .cell, .bt .seat { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -194,3 +196,10 @@
 
 .bt .newsskip { flex: none; text-align: center; padding: 14px 0 calc(22px + env(safe-area-inset-bottom)); }
 @media (prefers-reduced-motion: no-preference) { .bt .newsskip { animation: bt-blink 1.6s steps(2) 1s infinite; } }
+
+.bt .chip.fake { background: #4a3a12; color: #ffe88a; }
+
+/* 说书人给你看：角色带能力 */
+.bt .inforoles { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; text-align: left; }
+.bt .inforole { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; background: #221a3c; }
+.bt .inforole .ab { font-size: 16px; line-height: 24px; margin-top: 2px; }

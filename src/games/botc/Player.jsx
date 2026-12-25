@@ -67,7 +67,7 @@ function InfoPop({ g, m, ok }) {
   return (
     <Screen tone="night" data-testid="info-pop">
       <Bar icon="eye" title="说书人给你看" />
-      <div className="body" style={{ alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}><div><InfoLines g={g} lines={m.lines} big /></div></div>
+      <div className="body" style={{ textAlign: 'center' }}><div style={{ margin: 'auto 0', width: '100%' }}><InfoLines g={g} lines={m.lines} big /></div></div>
       <div className="dock last"><button className="btn go big w" onClick={ok}>知道了</button><span className="dim" style={{ textAlign: 'center' }}>之后可以在「记录」里再看</span></div>
     </Screen>
   );

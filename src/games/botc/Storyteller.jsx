@@ -15,7 +15,7 @@ import { ChatList, ShowPicker, Thread, useChannels } from './Chat';
 import { LogView, RoleBook, answerText } from './Refs';
 
 const STEP_ICON = { dusk: 'moon', dawn: 'sun', minioninfo: 'evil', demoninfo: 'evil' };
-const StepIcon = ({ step, s = 2 }) => (step.meta ? <span style={{ width: 24 * s, textAlign: 'center', flex: 'none' }}><G n={STEP_ICON[step.id]} s={s * 2} /></span> : <RoleIcon id={step.id} scale={s} />);
+const StepIcon = ({ step, s = 2 }) => (step.meta ? <span style={{ width: 24 * s, textAlign: 'center', flex: 'none' }}><G n={STEP_ICON[step.id]} s={s * 2} /></span> : <span className="fakewrap"><RoleIcon id={step.as || step.id} scale={s} />{step.fake && <span className="tag mask"><G n="mask" /></span>}</span>);
 
 export default function Storyteller({ room, myId, update, leave }) {
   const g = room.game;
@@ -63,7 +63,8 @@ function Seen({ g }) {
   const left = unseen(g).length;
   return <Stat label={left ? '看到' : '都看到了'}><span className={left ? '' : 'good'}>{g.seats.length - left} / {g.seats.length}</span></Stat>;
 }
-const face = s => ({ icon: s.role, bad: isEvil(s), sub: shortName(s.role), subTone: toneOf(s.role), thinks: !!s.shown && s.shown !== s.role, rems: s.rem });
+// 有假身份的人：面具标记 + 下面写「以为是 X」
+const face = s => { const t = s.shown && s.shown !== s.role; return { icon: s.role, bad: isEvil(s), sub: t ? `以为${shortName(s.shown)}` : shortName(s.role), subTone: t ? 'gold' : toneOf(s.role), thinks: t ? shortName(s.shown) : false, rems: s.rem }; };
 
 // ---------------------------------------------------------------- 夜晚
 function Night(ctx) {
@@ -85,6 +86,7 @@ function Night(ctx) {
   const run = a => {
     if (a.tap) setTap(a.tap);
     else if (a.pick) open({ k: 'show', id: a.seat, tag: a.pick, step });
+    else if (a.show) open({ k: 'show', id: a.seat, step });
     else if (a.keep) act(a.run);
     else done(a);
   };
@@ -109,7 +111,7 @@ function Night(ctx) {
       <div className="dock" data-testid="step" data-step={step.id} data-state={state} data-off={off || undefined}>
         {over || head}
         <div className="hrow" style={{ alignItems: 'flex-start' }}><StepIcon step={step} />
-          <div className="grow"><div className="s24"><span className={step.meta ? 'gold' : toneOf(step.id)}>{step.name}</span>{holder && ` · ${tagOf(g, holder.id)}`}</div>
+          <div className="grow"><div className="s24"><span className={step.meta ? 'gold' : toneOf(step.as || step.id)}>{step.name}</span>{holder && ` · ${tagOf(g, holder.id)}`}</div>
             <div style={{ lineHeight: '25px' }}>{hint ? <span className="gold">{hint}，可以跳过。</span> : state === 'wait' ? '他的手机上正在选…' : off ? <span className="gold">他{off}了，能力不生效。{state === 'info' || step.id === 'chambermaid' ? '可以给假信息。' : '照常让他选，别让他知道。'}</span> : lunaticWoke ? <span className="gold">选到了疯子，他今晚醒过算不算，由你决定。</span> : risky.length ? <span className="gold">{risky.map(id => `${noOf(g, id)} 号：${whyLives(g, id).map(w => w.why).join('、')}`).join('；')}</span> : step.text}</div></div></div>
         <div className="acts">
           <button className="btn" data-testid="step-skip" onClick={() => done(null)}>{state === 'answer' && !off && /标记|醉酒|中毒|死/.test(acts[0]?.label) ? '不标记' : '跳过'}</button>
@@ -161,7 +163,7 @@ function StepList({ g, act, close }) {
           return (
             <button key={s.id} className={`step ${now ? 'now' : d ? 'past' : ''}`} disabled={!d && !now} onClick={() => (d ? redo(s) : close())}>
               <span style={{ width: 28, textAlign: 'center' }}>{d === 'done' ? <G n="check" s={3} /> : d ? '–' : i + 1}</span><StepIcon step={s} s={1.5} />
-              <span className="grow"><span className={s.meta ? 'gold' : toneOf(s.id)}>{s.name}</span> {h && tagOf(g, h.id)}<span className={`ell ${now ? '' : 'dim'}`}>{note}</span></span>
+              <span className="grow"><span className={s.meta ? 'gold' : toneOf(s.as || s.id)}>{s.name}</span> {h && tagOf(g, h.id)}<span className={`ell ${now ? '' : 'dim'}`}>{note}</span></span>
             </button>
           );
         })}
@@ -299,7 +301,7 @@ function SeatPage({ id, g, act, open, close, chat }) {
         <span className="dim">标记（点一下加上或拿掉）</span>
         <div className="quick">{quick.map(m => <button key={m} className={`mark ${s.rem.includes(m) ? 'on' : ''}`} aria-pressed={s.rem.includes(m)} onClick={() => toggle(m)}>{markText(m)}</button>)}<button className="mark" onClick={() => open({ k: 'marks', id })}>全部…</button></div>
         <div className="hrow" style={{ padding: '4px 4px 4px 10px', background: '#150f29' }}><span className="dim grow">阵营</span><span className={isEvil(s) ? 'evil' : 'good'}>{isEvil(s) ? '邪恶' : '善良'}</span><button className="btn sm" aria-label="换阵营" onClick={() => act(rr => { const x = seatOf(rr.game, id); x.align = isEvil(x) ? 'good' : 'evil'; })}>换</button></div>
-        {[['真实角色', 'real', s.role], ['手机上显示', 'shown', wr]].map(([l, k, x]) => <div key={k} className="hrow" style={{ padding: '4px 4px 4px 10px', background: '#150f29' }}><span className="dim grow">{l}</span><RoleIcon id={x} scale={1.5} /><span>{ROLE[x].name}</span><button className="btn sm" aria-label={`换${l}`} onClick={() => open({ k: 'role', id, tab: k })}>换</button></div>)}
+        {[['真实角色', 'real', s.role], ['假身份', 'shown', wr]].map(([l, k, x]) => <div key={k} className="hrow" style={{ padding: '4px 4px 4px 10px', background: '#150f29' }}><span className="dim grow">{l}</span><RoleIcon id={x} scale={1.5} /><span>{ROLE[x].name}</span><button className="btn sm" aria-label={`换${l}`} onClick={() => open({ k: 'role', id, tab: k })}>换</button></div>)}
       </div>
     </>
   );
@@ -337,9 +339,9 @@ function ChangeRole({ id, tab0, g, act, open }) {
   return (
     <>
       <Bar title={`${tagOf(g, id)} 的角色`} back={back} />
-      <div className="g2" style={{ padding: '12px 12px 0', gap: 6 }}>{[['real', '真实角色'], ['shown', '手机上显示']].map(([k, l]) => <button key={k} className="hrow" aria-pressed={tab === k} style={{ minHeight: 64, padding: '0 10px', textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', background: tab === k ? '#4a3a12' : '#221a3c', boxShadow: `inset 0 0 0 3px ${tab === k ? '#f5c542' : '#3b2f6c'}` }} onClick={() => setTab(k)}><RoleIcon id={v[k]} scale={1.5} /><span style={{ lineHeight: '25px' }}>{l}<br />{shortName(v[k])}</span></button>)}</div>
+      <div className="g2" style={{ padding: '12px 12px 0', gap: 6 }}>{[['real', '真实角色'], ['shown', '假身份']].map(([k, l]) => <button key={k} className="hrow" aria-pressed={tab === k} style={{ minHeight: 64, padding: '0 10px', textAlign: 'left', whiteSpace: 'nowrap', overflow: 'hidden', background: tab === k ? '#4a3a12' : '#221a3c', boxShadow: `inset 0 0 0 3px ${tab === k ? '#f5c542' : '#3b2f6c'}` }} onClick={() => setTab(k)}><RoleIcon id={v[k]} scale={1.5} /><span style={{ lineHeight: '25px' }}>{l}<br />{shortName(v[k])}</span></button>)}</div>
       <div className="body"><RoleGroups order={['demon', 'minion', 'out', 'town']} has={x => v[tab] === x} pick={choose} /></div>
-      <div className="dock last"><span aria-live="polite">{v.real === v.shown ? `${s.name}是${name(v.real)}，手机上也这样显示。` : `${s.name}其实是${name(v.real)}，但以为自己是${name(v.shown)}。`}</span><button className="btn go w" onClick={save}>保存</button></div>
+      <div className="dock last"><span aria-live="polite">{v.real === v.shown ? `${s.name}是${name(v.real)}，手机上也这样显示。` : `${s.name}其实是${name(v.real)}，但以为自己是${name(v.shown)}。${v.real === 'lunatic' ? '' : `夜里在${name(v.shown)}的位置叫他，选什么都不生效。`}`}</span><button className="btn go w" onClick={save}>保存</button></div>
     </>
   );
 }

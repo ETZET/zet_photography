@@ -4,7 +4,7 @@
 import { ROLE, ROLES, shuffle } from './roles';
 import { WAKE, wakeRoleOf } from './wake';
 import {
-  FAKE, goodNotInPlay, hasMark, isDemon, isEvil, mark, markText, offOf, snap, whyLives, noOf, seatOf, show, tagOf, teamOf, unmarkAll, wakeOf, addLog, send,
+  FAKE, fakeOf, goodNotInPlay, hasMark, isDemon, isEvil, mark, markText, offOf, snap, whyLives, noOf, seatOf, show, tagOf, teamOf, unmarkAll, wakeOf, addLog, send,
 } from './botcRules';
 
 const DIE = id => `${ROLE[id].name}:死亡`;
@@ -15,12 +15,15 @@ const DEMON_KILL = new Set(ROLES.filter(r => r.team === 'demon').map(r => `${r.n
 const dying = s => !s.dead && s.rem.some(m => markText(m) === '死亡');
 const oneShot = new Set(['courtier', 'professor', 'assassin']);
 
-export const holderOf = (g, step) => (step.meta ? null : g.seats.find(s => s.role === step.id) || null);
+export const holderOf = (g, step) => (step.meta ? null : step.fake ? seatOf(g, step.seat) : g.seats.find(s => s.role === step.id) || null);
 
 /** 这一步能不能发「叫醒」卡。 */
 export function canWakeAt(g, step, holder) {
   if (!holder || !WAKE[wakeRoleOf(holder)]) return false;
-  if (g.night > 1) return !['gossip', 'tinker', 'moonchild', 'grandmother'].includes(step.id);
+  if (!step.fake && fakeOf(holder)) return false; // 他以为自己是别的角色：真角色这一步不叫他，在假身份那一步叫
+  const id = step.fake ? step.as : step.id;
+  if (g.night > 1) return !['gossip', 'tinker', 'moonchild', 'grandmother'].includes(id);
+  if (step.fake) return id !== 'godfather';
   if (step.id === 'godfather') return false; // 首夜只看信息
   if (step.id === 'lunatic') return !!ROLE[wakeRoleOf(holder)].first; // 疯子以为的恶魔首夜要行动才叫
   return true;
@@ -30,6 +33,7 @@ export function canWakeAt(g, step, holder) {
 export function skipHint(g, step) {
   const h = holderOf(g, step);
   if (!h) return '';
+  if (!step.fake && fakeOf(h)) return `他以为自己是${ROLE[fakeOf(h)].name}，在那一步叫他`;
   if (h.dead && step.id !== 'moonchild' && !h.rem.includes(FAKE)) return '他已经死了';
   if (dying(h) && step.id !== 'moonchild') return '他今晚已经死了';
   if (step.id === 'professor' && !g.seats.some(s => s.dead)) return '还没有人死亡';
@@ -121,6 +125,7 @@ function fakeInfo(g, holder) {
 
 /** 不用玩家选的步骤。 */
 function infoActs(g, step, h) {
+  if (step.fake) return [{ label: '给他看假信息', main: true, show: true, seat: h.id }, { ...next, label: '不给，下一步' }];
   if (step.id === 'lunatic') return g.seats.length >= 7 ? [fakeInfo(g, h)] : [{ ...next, label: '他手机上已经是恶魔，下一步' }];
   if (step.id === 'grandmother') {
     if (g.night === 1) return [{ label: '选孙子，给她看', main: true, pick: '祖母:孙子', seat: h.id }];
@@ -151,6 +156,10 @@ export function wokeTonight(g, id) {
 }
 
 function answerActs(g, step, h, a) {
+  if (step.fake) { // 假身份：选什么都不生效；侍女那种要回答的就给个假数字
+    if (step.as === 'chambermaid') return [0, 1, 2].map(n => ({ label: `告诉她 ${n}`, main: n === 0, run: r => show(r.game, h.id, [{ label: `${nos(g, a.seats || [])}里，今晚醒过的有`, text: `${n} 人` }]) }));
+    return [{ ...next, label: '不生效，下一步' }, { label: '给他看假信息', show: true, seat: h.id }];
+  }
   const id = step.id;
   if (a.skip) return [{ ...next, label: '知道了，下一步' }];
   const ids = a.seats || [];

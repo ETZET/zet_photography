@@ -177,7 +177,7 @@ export function Ring({ seats, look, pick, children, wait = [], waitText = '没�
         {seats.map((p, i) => {
           const [x, row, side] = slots[(i + (t >> 1)) % n];
           const v = look(p, i);
-          const rems = [v.now && ['now', v.now], wait.includes(p.id) && ['wait', waitText], p.dead && ['gone', dense ? (p.ghost ? '剩1票' : '无票') : p.ghost ? '死 · 剩1票' : '死 · 无票'], ...(v.rems || []).map(m => ['', dense ? TIGHT[markText(m)] || markText(m) : markText(m)])].filter(Boolean);
+          const rems = [v.now && ['now', v.now], dense && v.thinks && typeof v.thinks === 'string' && ['fake', `以为${v.thinks}`], wait.includes(p.id) && ['wait', waitText], p.dead && ['gone', dense ? (p.ghost ? '剩1票' : '无票') : p.ghost ? '死 · 剩1票' : '死 · 无票'], ...(v.rems || []).map(m => ['', dense ? TIGHT[markText(m)] || markText(m) : markText(m)])].filter(Boolean);
           const max = dense ? 2 : 3;
           const cls = ['tok', v.icon ? (v.bad ? 'bad' : '') : v.me ? 'me' : 'pub', p.dead && 'dead', v.hand && 'up', v.now && 'now', v.off && 'no', wait.includes(p.id) && 'wait'].filter(Boolean).join(' ');
           return (

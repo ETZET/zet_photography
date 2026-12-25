@@ -10,7 +10,7 @@
 //   diedToday: [], lastNight: { died: [], back: [] } | null, result: { winner, why } | null, step?: 'end',
 // }
 // 频道 ch：'dm:<玩家id>' 玩家↔说书人；'evil' 恶魔阵营（爪牙+恶魔+说书人）；'pm:<a>|<b>' 两个玩家私聊。
-import { ROLE, ROLES, STEP_META, counts, nightSteps, shuffle } from './roles';
+import { ORDER, ROLE, ROLES, STEP_META, counts, nightSteps, shuffle } from './roles';
 
 export const MAX_SEATS = 15;
 export const MIN_SEATS = 5;
@@ -80,7 +80,22 @@ export const goodNotInPlay = seats => {
   const used = new Set(seats.map(s => s.role));
   return ROLES.filter(x => (x.team === 'town' || x.team === 'out') && !used.has(x.id)).map(x => x.id);
 };
-export const stepsOf = g => nightSteps(g.night === 1, inPlayOf(g), g.seats.length);
+/** 有假身份的人（疯子以外）：以为自己是 X 的人，在 X 的位置多一步「假」步骤，照常叫醒但不生效。 */
+export const fakeOf = s => (s.shown && s.shown !== s.role && s.role !== 'lunatic' ? s.shown : null);
+export const stepsOf = g => {
+  const first = g.night === 1;
+  const real = nightSteps(first, inPlayOf(g), g.seats.length);
+  const order = ORDER[first ? 'first' : 'other'];
+  const fakes = g.seats.filter(fakeOf).filter(s => order.includes(fakeOf(s))).map(s => {
+    const as = fakeOf(s), r = ROLE[as];
+    return { id: `as:${s.id}`, fake: true, as, seat: s.id, name: `${r.name}（假）`, team: r.team,
+      text: `${s.name}以为自己是${r.name}。照常叫醒，选什么都不生效；要给信息就给假的。` };
+  });
+  if (!fakes.length) return real;
+  // 按行动顺序插进去：排在他以为的那个角色的位置
+  const at = st => order.indexOf(st.fake ? st.as : st.id) + (st.fake ? 0.5 : 0);
+  return [...real, ...fakes].sort((a, b) => at(a) - at(b));
+};
 export const curStep = g => stepsOf(g).find(s => !g.done[s.id]) || null;
 /** 标记存成「角色:标记」，显示时只要后半截。 */
 export const markText = m => m.slice(m.indexOf(':') + 1);
@@ -248,7 +263,7 @@ export function answerPick(r, myId, reqId, seats, extra = {}) {
       const holder = seatOf(g, myId);
       addLog(g, { icon: `r:${holder.role}`, t: `${ROLE[holder.role].name} ${extra.skip ? '' : '选了 '}${what}` });
     }
-    if (g.phase === 'night' && req.step !== 'lunatic') goonHit(g, myId, seats);
+    if (g.phase === 'night' && req.step !== 'lunatic' && !String(req.step).startsWith('as:')) goonHit(g, myId, seats); // 假身份没有能力，不算选中莽夫
     if (role === 'moonchild' && g.phase === 'day') addLog(g, { pub: true, icon: 'g:point', t: `${tagOf(g, myId)} 公开选了 ${tagOf(g, seats[0])}` });
   }
   return send(r, myId, { ch: req.ch, kind: 'answer', req: req.kind, seats, ...extra });

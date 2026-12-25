@@ -3,7 +3,7 @@ import { useState } from 'react';
 import G from './glyphs';
 import { ORDER, ROLE, ROLES, STEP_META, TEAMS } from './roles';
 import { RoleIcon } from './icons';
-import { Bar, Hold, RoleCell, shortName, toneOf } from './parts';
+import { Bar, Hold, RoleCell, isBadTeam, shortName, toneOf } from './parts';
 import { tagOf } from './botcRules';
 
 const META_ICON = { dusk: 'moon', dawn: 'sun', minioninfo: 'evil', demoninfo: 'evil' };
@@ -117,8 +117,16 @@ export function InfoLines({ g, lines, big }) {
     <div key={i} style={{ marginTop: i ? 10 : 0 }}>
       {l.label && <div style={{ opacity: 0.8 }}>{l.label}</div>}
       {l.seats?.length > 0 && <div className={big ? 's36' : 's24'}>{l.seats.map(id => tagOf(g, id)).join('、')}</div>}
-      {l.roles?.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, justifyContent: big ? 'center' : 'flex-start' }}>
-        {l.roles.map(id => <span key={id} style={{ textAlign: 'center' }}><RoleIcon id={id} scale={big ? 4 : 2} /><span style={{ display: 'block' }} className={big ? 's24' : ''}>{ROLE[id].name}</span></span>)}</div>}
+      {l.roles?.length > 0 && (big
+        // 弹给玩家看的：每个角色一张小卡，带能力，不用再去翻角色表
+        ? <div className="inforoles">{l.roles.map(id => (
+          <div key={id} className="inforole">
+            <span className={`tok ${isBadTeam(ROLE[id].team) ? 'bad' : ''}`} style={{ width: 60, height: 60 }}><RoleIcon id={id} scale={2} /></span>
+            <div className="grow"><div><span className={`s24 ${toneOf(id)}`}>{ROLE[id].name}</span> <span className="dim s12">{TEAMS[ROLE[id].team].label}</span></div>
+              <div className="ab">{ROLE[id].ability}</div></div>
+          </div>))}</div>
+        : <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14 }}>
+          {l.roles.map(id => <span key={id} style={{ textAlign: 'center' }}><RoleIcon id={id} scale={2} /><span style={{ display: 'block' }}>{ROLE[id].name}</span></span>)}</div>)}
       {l.text && <div className={big ? 's36' : 's24'}>{l.text}</div>}
     </div>
   ));
