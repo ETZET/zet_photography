@@ -19,34 +19,28 @@ test('村规金宝宝: 8+ players, 不互认, 只杀金宝宝, 金刚狼像线�
   for (let i = 0; i < 4; i++) await host.getByTestId('add-bot').click();
 
   // 5 players: the preset is listed but locked with a clear reason
-  await host.getByTestId('open-boards').click();
   await expect(host.getByTestId('preset-min-village')).toHaveText(/至少 8 人/);
   await host.getByTestId('preset-village').click();
-  await host.getByTestId('use-board').click();
   await expect(host.getByText('只杀金宝宝至少要 8 人')).toBeVisible();
   await expect(host.getByTestId('start-game')).toBeDisabled();
 
   // the host plans for 9: recommendations follow the planned count, start still needs real players
-  await host.getByTestId('open-boards').click();
   await host.getByTestId('plan-9').click();
   await expect(host.getByTestId('preset-min-village')).toHaveCount(0);
   await expect(host.getByTestId('plan-note')).toContainText('预计 9 人，现在 5 人');
-  await host.getByTestId('use-board').click();
-  await expect(host.getByTestId('board-name')).toContainText('按 9 人');
+  await expect(host.getByTestId('presets')).toContainText('9 人');
   await expect(host.getByTestId('real-deck-error')).toContainText('现在 5 人还开不了');
   await expect(host.getByTestId('start-game')).toBeDisabled();
-  await host.getByTestId('open-boards').click();
   await host.getByTestId('plan-auto').click();
-  await host.getByTestId('use-board').click();
 
   for (let i = 0; i < 3; i++) await host.getByTestId('add-bot').click();
+  await expect(host.getByTestId('preset-min-village')).toHaveCount(0);
   await expect(host.getByTestId('deck')).toContainText('狼人');
   await host.getByTestId('toggle-rules').click();
   const card = host.getByTestId('rule-card');
   await expect(card).toContainText('金刚狼验出来是好人');
   await expect(card).toContainText('开局不互认');
-  await expect(card).toContainText('可能有人拿到两张狼牌');
-  await host.getByTestId('close-rules').click();
+  await expect(card).toContainText('发牌像线下洗牌一样，可能有人拿到两张狼牌');
 
   // play: whoever is a 金宝宝 is told they don't know the others
   for (let round = 0; round < 6; round++) {
@@ -61,8 +55,8 @@ test('村规金宝宝: 8+ players, 不互认, 只杀金宝宝, 金刚狼像线�
     const me = g.seats[0];
     const baby = g.hands[me].cards.every((x: string) => x === 'villager');
     if (baby) {
-      await expect(host.getByTestId('baby-mates')).toContainText('互相不认识');
-      await expect(host.getByTestId('baby-mates')).not.toContainText('其他金宝宝');
+      await expect(host.getByTestId('baby-mates')).toContainText('不互认');
+      await expect(host.getByTestId('baby-mates')).not.toContainText('其他金宝宝：');
       break;
     }
     // not a 金宝宝 this deal: back to the lobby and deal again

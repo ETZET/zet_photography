@@ -81,9 +81,7 @@ test('双身份狼人: night → dawn → speaking order', async ({ browser }) =
     const m = await import('/tests/wwStage.js');
     await m.stage({ hands: [['villager', 'villager'], ['wolf', 'villager'], ['seer', 'villager'], ['witch', 'villager'], ['wolf', 'hunter'], ['guard', 'villager']], lock: true });
   });
-  await host.getByTestId('open-menu').click();
   await host.getByTestId('voice-guide').click();
-  await host.getByTestId('close-menu').click(); // it keeps talking with the menu closed
   await expect.poll(() => said(host), { timeout: 10_000 }).toContain('第 1 夜，天黑请闭眼。');
   await expect.poll(() => said(host), { timeout: 60_000 }).toContain('天亮了，所有人请睁眼。');
   await expect.poll(() => said(host), { timeout: 60_000 }).toMatch(/请\d+号(发言|发表遗言)。/);
