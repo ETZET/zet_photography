@@ -588,5 +588,6 @@ export const ICONS = Object.fromEntries(Object.entries(ART).map(([k, v]) => [k, 
 
 export function RoleIcon({ id, scale = 2, className }) {
   if (!ICONS[id]) return null;
-  return <PixelSprite pixels={ICONS[id]} scale={scale} className={className} />;
+  // data-role：长按能识别是哪个角色（parts.jsx 的 Screen）
+  return <span data-role={id} className="ri"><PixelSprite pixels={ICONS[id]} scale={scale} className={className} /></span>;
 }

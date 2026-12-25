@@ -22,6 +22,26 @@ async function settle(pages: Page[]) {
     return all.every(x => x === all[0]);
   }, { timeout: 20_000 }).toBe(true);
 }
+/** Every phone taps through the announcement card (deal: hold to peek first). */
+async function ackNews(pages: Page[], kind: string) {
+  for (const p of pages) {
+    const card = p.getByTestId('news');
+    await expect(card).toHaveAttribute('data-kind', kind);
+    if (kind === 'deal') {
+      await expect(p.getByTestId('news-ok')).toBeDisabled();
+      await p.getByTestId('hold').dispatchEvent('pointerdown');
+      await p.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup')));
+    }
+    await p.getByTestId('news-ok').click();
+    await expect(card).toHaveCount(0);
+  }
+}
+async function longPress(p: Page, sel: string) {
+  const box = (await p.locator(sel).boundingBox())!;
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await p.mouse.down(); await p.waitForTimeout(600); await p.mouse.up();
+}
+
 /** Nothing sticks out sideways, and every visible button in the dock / bar is fully on screen. */
 async function fits(p: Page, what: string) {
   const bad = await p.evaluate(() => {
@@ -51,7 +71,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
       pages.push(p);
     }
     const [dm, ...pl] = pages;
-    const shot = async (p: Page, name: string) => { await p.locator('.bt').waitFor(); await fits(p, name); if (SHOTS) { await p.waitForTimeout(350); await p.screenshot({ path: `${SHOTS}/${vp.height}-${name}.png` }); } };
+    const shot = async (p: Page, name: string) => { await p.locator('.bt').waitFor(); await fits(p, name); if (SHOTS) { await p.waitForTimeout(/news|deal/.test(name) ? 1500 : 350); await p.screenshot({ path: `${SHOTS}/${vp.height}-${name}.png` }); } };
 
     await dm.goto('/game/botc?local=1');
     await shot(dm, '01-enter');
@@ -76,11 +96,22 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await settle(pages);
 
     await expect(dm.getByTestId('start')).toBeDisabled();
+    // long-press a role: its ability pops up and the role is not toggled
+    await longPress(dm, '[data-testid="role-gambler"]');
+    await expect(dm.getByTestId('role-tip')).toContainText('猜测他的角色');
+    await shot(dm, '05a-longpress');
+    await expect(dm.getByTestId('role-gambler')).toHaveAttribute('aria-pressed', 'false');
+    await dm.getByTestId('role-tip').click();
     for (const r of PICK) await dm.getByTestId(`role-${r}`).click();
     await expect(dm.getByTestId('start')).toHaveText('发身份，开局');
     await shot(dm, '05-lobby');
     await dm.getByTestId('start').click();
     await settle(pages);
+    await shot(pl[0], '05b-deal');
+    await expect(dm.getByTestId('storyteller')).toContainText('0 / 7');
+    await ackNews(pl, 'deal');
+    await settle(pages);
+    await expect(dm.getByTestId('storyteller')).toContainText('都看到了');
 
     const seats = (await readRoom(dm)).game.seats as { id: string; role: string; shown?: string }[];
     const at = (role: string) => seats.findIndex(s => s.role === role);
@@ -145,6 +176,8 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await expect(dm.getByTestId('dawn')).toContainText('没有人死');
     await dm.getByTestId('dawn-go').click();
     await settle(pages);
+    await shot(pl[0], '15b-dawn-news');
+    await ackNews(pl, 'dawn');
 
     // --- day 1: a player nominates, the vote starts on every phone at once
     await shot(phone('courtier'), '16-day');
@@ -157,16 +190,23 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await settle(pages);
     await expect(dm.getByTestId('vote-count')).toHaveText('3');
     await phone('po').getByTestId('hand').click(); // hand down again
+    await phone('lunatic').getByTestId('no-hand').click();
     await settle(pages);
     await expect(dm.getByTestId('vote-count')).toHaveText('2');
+    await expect(dm.locator('.chip.wait')).toHaveCount(3); // 3 still deciding
     await shot(dm, '18-vote'); await shot(phone('grandmother'), '19-vote-phone');
     await dm.getByTestId('vote-close').click();
+    await settle(pages);
+    await shot(pl[0], '19b-vote-news');
+    await ackNews(pl, 'vote');
     await expect(dm.getByTestId('execute')).toHaveCount(0);
     // the same person cannot nominate twice
     await seatBtn(nominator, 'po').click();
     await expect(nominator.getByTestId('nominate')).toBeDisabled();
     await dm.getByTestId('dusk').click();
     await settle(pages);
+    await shot(pl[0], '19c-dusk-news');
+    await ackNews(pl, 'dusk');
 
     // --- night 2: everyone skips except the lunatic and the demon
     for (let guard = 0; guard < 20; guard++) {
@@ -191,6 +231,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await shot(dm, '21-dawn');
     await dm.getByTestId('dawn-go').click();
     await settle(pages);
+    await ackNews(pl, 'dawn');
     await expect(phone('innkeeper').getByText('昨晚死亡')).toBeVisible();
     // public log: death without a role, no night choices
     await phone('innkeeper').getByTestId('tab-log').click();
@@ -245,11 +286,15 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await settle(pages);
     await dm.getByTestId('vote-close').click();
     await settle(pages);
+    await ackNews(pl, 'vote');
     g = (await readRoom(dm)).game;
     expect(g.seats[at('chambermaid')].ghost).toBe(false);
     await shot(dm, '32-block');
     await dm.getByTestId('execute').click(); await shot(dm, '33-exec');
     await dm.getByTestId('exec-die').click();
+    await settle(pages);
+    await shot(pl[0], '33b-exec-news');
+    await ackNews(pl, 'exec');
     await dm.getByTestId('end-hint').click(); await shot(dm, '34-end');
     await dm.getByTestId('finish').click();
     for (const p of pages) await expect(p.getByTestId('result')).toContainText('善良获胜');

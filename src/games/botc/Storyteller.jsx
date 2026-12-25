@@ -7,7 +7,7 @@ import { RoleIcon } from './icons';
 import { WAKE, wakeRoleOf } from './wake';
 import {
   aliveCount, canVote, cancelVote, closeVote, curStep, dawn, dusk, endHint, execute, finish, goodNotInPlay, isDemon, isEvil, mark, markText,
-  noOf, nominate, nominateError, raiseHand, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, teamOf, threshold, votesNeeded, wake,
+  noOf, unseen, undecided, nominate, nominateError, raiseHand, redoStep, seatOf, trulyDead, whyLives, setDead, stepsOf, tagOf, teamOf, threshold, votesNeeded, wake,
 } from './botcRules';
 import { REMINDER_GROUPS, dawnGuess, finishStep, guarded, holderOf, planStep, sendDemonInfo, skipHint } from './nightActs';
 import { Bar, More, Nav, Ring, RoleGroups, Screen, Stat, shortName, toneOf } from './parts';
@@ -54,6 +54,15 @@ function Overlay({ over, ...ctx }) {
   return <EndPage {...ctx} act={act} />;
 }
 
+// 没看公告的人标「没看」；投票时没表态的标「想」
+const waitOf = g => (g.vote ? undecided(g) : unseen(g));
+/** 看到公告的人数：说书人不用一个个问「看到了吗」。 */
+function Seen({ g }) {
+  if (g.vote) { const left = undecided(g).length, all = g.seats.filter(canVote).length; return <Stat label="表态">{all - left} / {all}</Stat>; }
+  if (!g.news) return null;
+  const left = unseen(g).length;
+  return <Stat label={left ? '看到' : '都看到了'}><span className={left ? '' : 'good'}>{g.seats.length - left} / {g.seats.length}</span></Stat>;
+}
 const face = s => ({ icon: s.role, bad: isEvil(s), sub: shortName(s.role), subTone: toneOf(s.role), thinks: !!s.shown && s.shown !== s.role, rems: s.rem });
 
 // ---------------------------------------------------------------- 夜晚
@@ -64,7 +73,7 @@ function Night(ctx) {
   const stepId = step?.id;
   useEffect(() => setTap(null), [stepId]);
   const title = `第 ${g.night} 夜`, end = endHint(g);
-  const bar = <Bar icon="moon" title={title}><Stat label="存活">{aliveCount(g)} / {g.seats.length}</Stat><More onClick={() => open({ k: 'end' })} /></Bar>;
+  const bar = <Bar icon="moon" title={title}><Seen g={g} /><Stat label="存活">{aliveCount(g)} / {g.seats.length}</Stat><More onClick={() => open({ k: 'end' })} /></Bar>;
   const over = end && !end.hold && <div className="hrow"><span className="gold grow">{end.why}，可以结束这局了。</span><button className="btn sm go" onClick={() => open({ k: 'end' })}>结束</button></div>;
   if (!step || step.id === 'dawn') return <Dawn bar={bar} {...ctx} />;
   const steps = stepsOf(g);
@@ -90,7 +99,7 @@ function Night(ctx) {
   return (
     <>
       {bar}
-      <Ring seats={g.seats} look={s => ({ ...face(s), now: tap ? '' : chosen.includes(s.id) ? '被选' : holder?.id === s.id ? (state === 'wait' ? '在选' : '轮到他') : '' })}
+      <Ring seats={g.seats} wait={waitOf(g)} waitText={g.vote ? '在想' : '没看'} look={s => ({ ...face(s), now: tap ? '' : chosen.includes(s.id) ? '被选' : holder?.id === s.id ? (state === 'wait' ? '在选' : '轮到他') : '' })}
         pick={s => (tap ? done({ run: r => mark(r.game, s.id, tap) }) : open({ k: 'seat', id: s.id }))}>
         {tap ? <><span className="s24">点一个座位</span><span className="dim">标记{markText(tap)}</span><button className="btn sm" onClick={() => setTap(null)}>取消</button></>
           : ans ? <><span className="dim">{holder.name}{ans.skip ? '说' : '选了'}</span>
@@ -172,7 +181,7 @@ function Dawn({ g, act, bar, open }) {
   return (
     <>
       {bar}
-      <Ring seats={g.seats} look={s => ({ ...face(s), now: died.includes(s.id) ? '死亡' : back.includes(s.id) ? '复活' : '' })} pick={s => (s.dead ? setBack(flip(back, s.id)) : setDied(flip(died, s.id)))}>
+      <Ring seats={g.seats} wait={waitOf(g)} waitText={g.vote ? '在想' : '没看'} look={s => ({ ...face(s), now: died.includes(s.id) ? '死亡' : back.includes(s.id) ? '复活' : '' })} pick={s => (s.dead ? setBack(flip(back, s.id)) : setDied(flip(died, s.id)))}>
         <span className="s24">昨晚谁死了？</span><span className="dim opt">按标记选好了，<br />点座位可以改</span>
       </Ring>
       <div className="dock" data-testid="dawn">
@@ -196,8 +205,8 @@ function Day({ g, act, open }) {
     const tie = !ok && bl && n === bl.votes && n >= threshold(g);
     return (
       <>
-        <Bar icon="scale" title={`${tagOf(g, v.by)} 提名 ${tagOf(g, v.nominee)}`}><button className="btn sm" data-testid="vote-cancel" onClick={async () => { if (await confirm({ title: '取消这次提名？', body: '两个人今天的提名机会都会还回去。', ok: '取消提名', cancel: '继续投票' })) act(cancelVote); }}>取消</button></Bar>
-        <Ring seats={g.seats} look={s => ({ ...face(s), hand: v.yes.includes(s.id), now: v.nominee === s.id ? '被提名' : '' })} pick={s => (canVote(s) || v.yes.includes(s.id)) && act(r => raiseHand(r, s.id, !r.game.vote?.yes.includes(s.id), v.nominee))}>
+        <Bar icon="scale" title={`${tagOf(g, v.by)} 提名 ${tagOf(g, v.nominee)}`}><Seen g={g} /><button className="btn sm" data-testid="vote-cancel" onClick={async () => { if (await confirm({ title: '取消这次提名？', body: '两个人今天的提名机会都会还回去。', ok: '取消提名', cancel: '继续投票' })) act(cancelVote); }}>取消</button></Bar>
+        <Ring seats={g.seats} wait={waitOf(g)} waitText={g.vote ? '在想' : '没看'} look={s => ({ ...face(s), hand: v.yes.includes(s.id), now: v.nominee === s.id ? '被提名' : '' })} pick={s => (canVote(s) || v.yes.includes(s.id)) && act(r => raiseHand(r, s.id, !r.game.vote?.yes.includes(s.id), v.nominee))}>
           <span><span className="s72" data-testid="vote-count" style={{ color: ok ? '#8fe084' : undefined }}>{n}</span><span className="s24"> / {need} 票</span></span>
           <span>{ok ? '票数够了' : `还差 ${need - n} 票`}</span><span className="dim opt">玩家自己举手，<br />你也可以帮他点</span>
         </Ring>
@@ -216,8 +225,8 @@ function Day({ g, act, open }) {
   };
   return (
     <>
-      <Bar icon="sun" title={`第 ${g.night} 天`}><Stat label="存活">{aliveCount(g)} / {g.seats.length}</Stat><Stat label="处决至少">{threshold(g)} 票</Stat><More onClick={() => open({ k: 'end' })} /></Bar>
-      <Ring seats={g.seats} look={s => ({ ...face(s), off: picking && off(s), now: by === s.id ? '提名人' : !picking && bl?.id === s.id && !g.executed ? '台上' : '' })}
+      <Bar icon="sun" title={`第 ${g.night} 天`}><Seen g={g} /><Stat label="存活">{aliveCount(g)} / {g.seats.length}</Stat><Stat label="处决至少">{threshold(g)} 票</Stat><More onClick={() => open({ k: 'end' })} /></Bar>
+      <Ring seats={g.seats} wait={waitOf(g)} waitText={g.vote ? '在想' : '没看'} look={s => ({ ...face(s), off: picking && off(s), now: by === s.id ? '提名人' : !picking && bl?.id === s.id && !g.executed ? '台上' : '' })}
         pick={s => (by === '?' ? setBy(s.id) : by ? act(r => nominate(r, by, s.id)) : open({ k: 'seat', id: s.id }))}>
         {picking ? <><span className="s24">{by === '?' ? '谁提名？' : '提名谁？'}</span><button className="btn sm" onClick={() => setBy(null)}>取消</button></>
           : <><span className="s24">{g.executed ? '已经处决过了' : '等玩家提名'}</span>{!g.executed && <span className="dim">今天提名了 {g.noms.by.length} 次</span>}</>}

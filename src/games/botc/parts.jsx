@@ -10,6 +10,35 @@ export const toneOf = role => (isBadTeam(ROLE[role].team) ? 'evil' : 'good');
 const SHORT = { devilsadvocate: '代言人', pacifist: '和平主义' };
 export const shortName = id => SHORT[id] || ROLE[id].name;
 
+// 长按角色（图标或旁边的名字）看能力。图标带 data-role；按在名字上就往上找最近的、只含一个角色的那一块。
+const LONG_MS = 450;
+function roleAt(el) {
+  if (!el?.closest || el.closest('.hold, .cover, .tip, input, textarea')) return null;
+  const own = el.closest('[data-role]');
+  if (own) return own.dataset.role;
+  let box = el;
+  for (let up = 0; up < 3 && box && !box.classList?.contains('bt'); up++, box = box.parentElement) {
+    const ids = [...new Set([...box.querySelectorAll('[data-role]')].map(x => x.dataset.role))];
+    if (ids.length === 1) return ids[0];
+    if (ids.length > 1) return null;
+  }
+  return null;
+}
+
+export function RoleTip({ id, close }) {
+  const r = ROLE[id];
+  return (
+    <div className="tip" data-testid="role-tip" onClick={close}>
+      <div className="tipcard pop" onClick={close}>
+        <div className="hrow"><span className={`tok ${isBadTeam(r.team) ? 'bad' : ''}`}><RoleIcon id={id} scale={2} /></span>
+          <div><div className={`s24 ${toneOf(id)}`}>{r.name}</div><div className="dim">{TEAMS[r.team].label} · {isBadTeam(r.team) ? '邪恶' : '善良'}</div></div></div>
+        <p style={{ lineHeight: '28px' }}>{r.ability}</p>
+        <span className="dim s12">点任意处关闭</span>
+      </div>
+    </div>
+  );
+}
+
 /** 全屏手机界面：盖住网站顶栏，桌面上居中。 */
 export function Screen({ tone = '', children, ...rest }) {
   useEffect(() => {
@@ -17,7 +46,28 @@ export function Screen({ tone = '', children, ...rest }) {
     html.classList.add('px-immersive', 'bt-on');
     return () => html.classList.remove('px-immersive', 'bt-on');
   }, []);
-  return <><div className="bt-back" /><div className={`bt ${tone}`} {...rest}>{children}</div></>;
+  const [tip, setTip] = useState(null);
+  const lp = useRef({});
+  const stop = () => clearTimeout(lp.current.t);
+  const down = e => {
+    const id = roleAt(e.target);
+    stop();
+    lp.current = { x: e.clientX, y: e.clientY, fired: false };
+    if (id) lp.current.t = setTimeout(() => { lp.current.fired = true; setTip(id); }, LONG_MS);
+  };
+  const move = e => { const st = lp.current; if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 10) stop(); };
+  // 长按之后松手的那一下 click 不算点击（不然会顺手选上角色）
+  const click = e => { if (lp.current.fired) { e.stopPropagation(); e.preventDefault(); lp.current.fired = false; } };
+  return (
+    <>
+      <div className="bt-back" />
+      <div className={`bt ${tone}`} {...rest} onPointerDownCapture={down} onPointerMoveCapture={move} onPointerUpCapture={stop} onPointerCancelCapture={stop}
+        onClickCapture={click} onContextMenu={e => roleAt(e.target) && e.preventDefault()}>
+        {children}
+        {tip && <RoleTip id={tip} close={() => setTip(null)} />}
+      </div>
+    </>
+  );
 }
 
 export function Bar({ icon, title, back, close, children }) {
@@ -47,7 +97,7 @@ export function Nav({ tabs, tab, setTab }) {
 }
 
 /** 按住才显示，松手（或切走）就盖上。 */
-export function Hold({ children, label = '按住看身份', cover }) {
+export function Hold({ children, label = '按住看身份', cover, onSeen }) {
   const [on, setOn] = useState(false);
   const ref = useRef(null);
   const [keep, setKeep] = useState(0);
@@ -61,6 +111,7 @@ export function Hold({ children, label = '按住看身份', cover }) {
     const el = ref.current, app = el?.closest('.bt');
     if (cover && el && app) setKeep(app.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 10);
     setOn(true);
+    onSeen?.();
   };
   return (
     <>
@@ -99,7 +150,7 @@ const TIGHT = { 能力已用: '已用', 不会死亡: '不死', 免于处决: '�
  * seats: g.seats；look(s, i) → { icon?, bad?, me?, now?, hand?, off?, sub?, subTone?, thinks?, rems? }
  * children 放在圈中间。
  */
-export function Ring({ seats, look, pick, children }) {
+export function Ring({ seats, look, pick, children, wait = [], waitText = '没看' }) {
   const box = useRef(null);
   const [size, setSize] = useState({ w: 390, h: 500 });
   useLayoutEffect(() => {
@@ -134,9 +185,9 @@ export function Ring({ seats, look, pick, children }) {
         {seats.map((p, i) => {
           const [x, row, side] = slots[(i + (t >> 1)) % n];
           const v = look(p, i);
-          const rems = [v.now && ['now', v.now], p.dead && ['gone', dense ? (p.ghost ? '剩1票' : '无票') : p.ghost ? '死 · 剩1票' : '死 · 无票'], ...(v.rems || []).map(m => ['', dense ? TIGHT[markText(m)] || markText(m) : markText(m)])].filter(Boolean);
+          const rems = [v.now && ['now', v.now], wait.includes(p.id) && ['wait', waitText], p.dead && ['gone', dense ? (p.ghost ? '剩1票' : '无票') : p.ghost ? '死 · 剩1票' : '死 · 无票'], ...(v.rems || []).map(m => ['', dense ? TIGHT[markText(m)] || markText(m) : markText(m)])].filter(Boolean);
           const max = dense ? 2 : 3;
-          const cls = ['tok', v.icon ? (v.bad ? 'bad' : '') : v.me ? 'me' : 'pub', p.dead && 'dead', v.hand && 'up', v.now && 'now', v.off && 'no'].filter(Boolean).join(' ');
+          const cls = ['tok', v.icon ? (v.bad ? 'bad' : '') : v.me ? 'me' : 'pub', p.dead && 'dead', v.hand && 'up', v.now && 'now', v.off && 'no', wait.includes(p.id) && 'wait'].filter(Boolean).join(' ');
           return (
             <button key={p.id} className="seat" data-testid={`seat-${i + 1}`} disabled={!pick || v.off} aria-pressed={v.now ? true : undefined}
               aria-label={`${i + 1}号 ${p.name}${v.icon ? ` ${ROLE[v.icon].name}` : ''}${p.dead ? ' 已死亡' : ''}${v.hand ? ' 已举手' : ''}${v.now ? ` ${v.now}` : ''}`}

@@ -46,11 +46,26 @@ export function startGame(r) {
     night: 1, phase: 'night', done: {}, last: {}, poReady: {}, log: [], chats: [],
     vote: null, noms: { by: [], of: [] }, block: null, executed: false, diedToday: [], lastNight: null, result: null,
   };
+  pushNews(r.game, { kind: 'deal' });
   r.phase = 'game';
   return r;
 }
 
 // ---------------------------------------------------------------- 查询
+// ---------------------------------------------------------------- 公告
+// 大家都该看到的时刻（发身份、天黑、天亮、投票结果、处决）：每部手机弹一张卡，点一下表示看到了；
+// 说书人看「看到 5/7」，不用一个个问。
+export function pushNews(g, n) {
+  g.news = { id: `n${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`, seen: [], ...n };
+}
+export function seeNews(r, myId, nid) {
+  const n = r.game.news;
+  if (n && n.id === nid && !n.seen.includes(myId)) n.seen.push(myId);
+  return r;
+}
+/** 还没看到公告的座位。 */
+export const unseen = g => (g.news ? g.seats.filter(s => !g.news.seen.includes(s.id)).map(s => s.id) : []);
+
 export const seatOf = (g, id) => g.seats.find(s => s.id === id);
 export const noOf = (g, id) => g.seats.findIndex(s => s.id === id) + 1;
 /** “5 阿杰” */
@@ -113,6 +128,8 @@ export const threshold = g => Math.ceil(aliveCount(g) / 2);
 export const votesNeeded = g => Math.max(threshold(g), (g.block?.votes || 0) + 1);
 /** 能投票：活人，或还有最后一票的死人。 */
 export const canVote = s => !s.dead || s.ghost;
+/** 这次投票还没表态的人（活人，或还有鬼魂票的死人）。 */
+export const undecided = g => (g.vote ? g.seats.filter(s => canVote(s) && !(g.vote.said || []).includes(s.id) && !g.vote.yes.includes(s.id)).map(s => s.id) : []);
 
 /** 今天这个人能不能提名（返回原因，空 = 可以）。 */
 export function nominateError(g, by, nominee) {
@@ -297,6 +314,7 @@ export function dawn(r, died, back = []) {
   g.diedToday = []; // 夜里死的不算「今天白天」
   const text = [died.length && `昨晚死亡：${died.map(id => tagOf(g, id)).join('、')}`, back.length && `复活：${back.map(id => tagOf(g, id)).join('、')}`].filter(Boolean).join('；');
   addLog(g, { pub: true, icon: died.length ? 'g:skull' : 'g:sun', t: text || '昨晚没有人死亡' });
+  pushNews(g, { kind: 'dawn', night: g.night, died, back });
   return r;
 }
 
@@ -308,6 +326,7 @@ export function dusk(r) {
   if (g.minstrel && g.night >= g.minstrel) { unmarkAll(g, '吟游诗人:全员醉酒'); g.minstrel = null; }
   g.phase = 'night'; g.night += 1; g.goonBy = null; g.snaps = {};
   g.done = {}; g.vote = null; g.block = null; g.lastNight = null;
+  pushNews(g, { kind: 'dusk', night: g.night });
   g.seats.forEach(s => {
     s.rem = s.rem.filter(m => !DUSK_OFF.has(m)).map(m => (m in COURTIER ? COURTIER[m] : m)).filter(Boolean);
   });
@@ -339,7 +358,7 @@ export function nominate(r, by, nominee) {
   if (err) throw new Error(err);
   if (!seatOf(g, nominee)) throw new Error('没有这个座位');
   g.noms.by.push(by); g.noms.of.push(nominee);
-  g.vote = { by, nominee, yes: [] };
+  g.vote = { by, nominee, yes: [], said: [] };
   return r;
 }
 
@@ -351,6 +370,7 @@ export function raiseHand(r, id, up, of) {
   if (!s || !canVote(s)) throw new Error('你没有票了');
   g.vote.yes = g.vote.yes.filter(x => x !== id);
   if (up) g.vote.yes.push(id);
+  g.vote.said = [...new Set([...(g.vote.said || []), id])]; // 举手或「不举」都算表过态
   return r;
 }
 
@@ -376,6 +396,7 @@ export function closeVote(r) {
   g.seats.forEach(s => { if (s.dead && v.yes.includes(s.id)) s.ghost = false; });
   const hands = g.seats.filter(s => v.yes.includes(s.id)).map(s => noOf(g, s.id));
   addLog(g, { pub: true, icon: 'g:scale', t: `${tagOf(g, v.by)} 提名 ${tagOf(g, v.nominee)}`, v: `${n} 票，${out}`, tone, sub: hands.length ? `举手：${hands.join('、')} 号` : '没有人举手' });
+  pushNews(g, { kind: 'vote', by: v.by, nominee: v.nominee, n, need: Math.max(floor, top + 1), out, hands: v.yes });
   g.vote = null;
   return r;
 }
@@ -398,6 +419,7 @@ export function execute(r, dies) {
     }
   } else if (s.role === 'fool' && !offOf(g, s) && !already) mark(g, id, '弄臣:能力已用');
   addLog(g, { pub: true, icon: 'g:skull', t: `${tagOf(g, id)} 被处决`, v: already ? '' : dies ? '死亡' : '没有死' });
+  pushNews(g, { kind: 'exec', id, died: !already && !!dies, already });
   return r;
 }
 
@@ -406,6 +428,7 @@ export function finish(r, winner, why) {
   g.vote = null;
   g.chats.forEach(m => { if (asks(m) && !closed(m)) m.expired = true; });
   g.result = { winner, why };
+  g.news = null; // 结果页自己会弹
   g.step = 'end';
   addLog(g, { pub: true, icon: winner === 'good' ? 'g:heart' : 'g:evil', t: winner === 'good' ? '善良获胜' : '邪恶获胜', v: why });
   return r;

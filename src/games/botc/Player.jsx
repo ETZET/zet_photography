@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import G from './glyphs';
 import { ROLES } from './roles';
 import { WAKE } from './wake';
-import { ackInfo, aliveCount, answerPick, canVote, nominate, nominateError, noOf, pmKey, popupFor, raiseHand, seatOf, tagOf, threshold, votesNeeded } from './botcRules';
+import NewsPop from './News';
+import { seeNews, ackInfo, aliveCount, answerPick, canVote, nominate, nominateError, noOf, pmKey, popupFor, raiseHand, seatOf, tagOf, threshold, votesNeeded } from './botcRules';
 import { Bar, Hold, More, Nav, Ring, RoleFace, RoleGroups, Screen, Stat } from './parts';
 import { ChatList, Thread, useChannels } from './Chat';
 import { InfoLines, LogView, RoleBook } from './Refs';
@@ -24,6 +25,8 @@ export default function Player({ room, myId, update, leave }) {
   if (pop) return pop.kind === 'info'
     ? <InfoPop key={pop.id} g={g} m={pop} ok={() => update(r => ackInfo(r, myId, pop.id))} />
     : <WakePop key={pop.id} g={g} m={pop} myId={myId} answer={(seats, extra) => update(r => answerPick(r, myId, pop.id, seats, extra))} />;
+  const news = g.news && !g.news.seen.includes(myId) ? g.news : null;
+  if (news) return <NewsPop key={news.id} g={g} me={me} news={news} ok={() => update(r => seeNews(r, myId, news.id))} />;
   if (g.phase === 'night' && !peek) return <Asleep g={g} me={me} open={() => setPeek(true)} />;
 
   const go = t => { setTab(t); setCh(null); };
@@ -92,7 +95,7 @@ function WakePop({ g, m, myId, answer }) {
       <p style={{ padding: '10px 16px', lineHeight: '25px', background: '#221a3c' }}>{spec.prompt}</p>
       {page === 'seats'
         ? <Ring seats={g.seats} pick={pick} look={s => ({ me: s.id === myId, off: !can(s), now: sel.includes(s.id) ? '已选' : '' })}><span className="dim">你选了</span><span className="s36">{names || '—'}</span>{sel.length === 1 && <span>{seatOf(g, sel[0]).name}</span>}</Ring>
-        : <div className="body"><RoleGroups has={id => roles.includes(id)} pick={id => setRoles([id])} /></div>}
+        : <div className="body"><span className="dim s12">长按角色看能力</span><RoleGroups has={id => roles.includes(id)} pick={id => setRoles([id])} /></div>}
       <div className="dock last" style={{ gap: 14 }}>
         <button className="btn go big w" data-testid="wake-ok" disabled={!ready && !toRoles} onClick={() => (toRoles ? setPage('roles') : answer(sel, { roles }))}>{label}</button>
         {(spec.skip || stuck) && <button className="btn w" data-testid="wake-skip" onClick={() => answer([], { skip: spec.skip || '没有人可选' })}>{spec.skip || '没有人可选'}</button>}
@@ -112,7 +115,7 @@ function Seats({ g, me, update, leave, chat, back }) {
     now: v ? (v.nominee === s.id ? '被提名' : '') : sel === s.id ? '已选' : '',
   });
   const block = g.block?.id ? `台上是 ${tagOf(g, g.block.id)}，${g.block.votes} 票。` : g.block ? `平票，台上没人。要超过 ${g.block.votes} 票。` : '台上还没有人。';
-  const need = v && votesNeeded(g), n = v?.yes.length, up = v?.yes.includes(me.id);
+  const need = v && votesNeeded(g), n = v?.yes.length, up = v?.yes.includes(me.id), said = up || v?.said?.includes(me.id);
   const why = sel && nominateError(g, me.id, sel);
   return (
     <>
@@ -132,7 +135,11 @@ function Seats({ g, me, update, leave, chat, back }) {
         {v ? <>
           <span style={{ lineHeight: '25px' }}>{tagOf(g, v.by)} 提名了 {tagOf(g, v.nominee)}。{block}</span>
           {canVote(me)
-            ? <button className={`btn big w ${up ? 'up' : 'go'}`} data-testid="hand" aria-pressed={up} onClick={() => update(r => raiseHand(r, me.id, !up, v.nominee))}><G n="hand" s={4} />{up ? '已举手，点一下放下' : me.dead ? '用掉最后一票' : '举手，处决他'}</button>
+            ? said
+              ? <div className="hrow"><span className={`grow s24 ${up ? 'good' : 'dim'} pop`} key={String(up)}>{up ? <><G n="hand" s={3} /> 你举手了</> : '你没有举手'}</span>
+                <button className="btn" data-testid="hand" aria-pressed={up} onClick={() => update(r => raiseHand(r, me.id, !up, v.nominee))}>{up ? '放下' : '改成举手'}</button></div>
+              : <div className="acts"><button className="btn big go grow" data-testid="hand" aria-pressed={false} onClick={() => update(r => raiseHand(r, me.id, true, v.nominee))}><G n="hand" s={4} />{me.dead ? '用掉最后一票' : '举手'}</button>
+                <button className="btn big grow" data-testid="no-hand" onClick={() => update(r => raiseHand(r, me.id, false, v.nominee))}>不举</button></div>
             : <button className="btn big w" disabled>你的最后一票用掉了</button>}
         </> : sel ? <>
           <div style={{ lineHeight: '27px' }}><span className="s24">{sel === me.id ? '你自己' : tagOf(g, sel)}</span> <span className="dim">{why || '你今天还能提名一次'}</span></div>
