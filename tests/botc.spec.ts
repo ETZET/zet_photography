@@ -28,11 +28,10 @@ async function ackNews(pages: Page[], kind: string) {
     const card = p.getByTestId('news');
     await expect(card).toHaveAttribute('data-kind', kind);
     if (kind === 'deal') {
-      await expect(p.getByTestId('news-ok')).toBeDisabled();
       await p.getByTestId('hold').dispatchEvent('pointerdown');
       await p.evaluate(() => window.dispatchEvent(new PointerEvent('pointerup')));
     }
-    await p.getByTestId('news-ok').click();
+    await card.click({ position: { x: 30, y: 30 } }); // tap anywhere
     await expect(card).toHaveCount(0);
   }
 }

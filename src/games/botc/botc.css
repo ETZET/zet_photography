@@ -178,3 +178,6 @@
 @keyframes bt-stamp { from { transform: rotate(-6deg) scale(2.2); opacity: 0; } to { transform: rotate(-6deg) scale(1); opacity: 1; } }
 @keyframes bt-blink { 50% { opacity: 0.45; } }
 @keyframes bt-sheet { from { transform: translateY(60px); } }
+
+.bt .newsskip { flex: none; text-align: center; padding: 14px 0 calc(22px + env(safe-area-inset-bottom)); }
+@media (prefers-reduced-motion: no-preference) { .bt .newsskip { animation: bt-blink 1.6s steps(2) 1s infinite; } }

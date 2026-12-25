@@ -1,6 +1,5 @@
 // 公告卡：大家都该看到的时刻，每部手机弹一张，带一个小动画，点一下表示看到了。
 // 说书人那边会看到「看到 5/7」，没看的人座位上标「没看」。
-import { useState } from 'react';
 import G from './glyphs';
 import { seatOf, tagOf } from './botcRules';
 import { Hold, RoleFace, Screen } from './parts';
@@ -10,23 +9,19 @@ const Seat = ({ g, id, i = 0, cls = '' }) => (
 );
 
 export default function NewsPop({ g, me, news, ok }) {
-  const [held, setHeld] = useState(false);
   const n = news;
-  let tone = 'night', icon = null, head = '', body = null, btn = '知道了', need = false;
+  let tone = 'night', icon = null, head = '', body = null;
 
   if (n.kind === 'deal') {
     icon = <span className="flip"><G n="card" s={10} /></span>;
     head = '身份发好了';
-    body = <><p className="dim">按住下面的按钮看一眼，别让旁边的人看到。</p>
-      <Hold label="按住看身份" cover={<RoleFace id={me.shown || me.role} align={me.shown ? undefined : me.align} />} onSeen={() => setHeld(true)} /></>;
-    btn = held ? '记住了' : '先按住看一眼';
-    need = !held;
+    body = <><p className="dim">按住下面看一眼，别让旁边的人看到。</p>
+      <Hold label="按住看身份" cover={<RoleFace id={me.shown || me.role} align={me.shown ? undefined : me.align} />} /></>;
   } else if (n.kind === 'dusk') {
     tone = 'dark';
     icon = <span className="moonfall"><G n="moon" s={10} /></span>;
     head = `第 ${n.night} 夜，天黑了`;
     body = <p className="dim">放下手机，闭上眼睛。<br />轮到你时手机会自己弹出来。</p>;
-    btn = '闭眼';
   } else if (n.kind === 'dawn') {
     tone = 'day';
     icon = <span className="sunrise"><G n="sun" s={10} /></span>;
@@ -60,15 +55,14 @@ export default function NewsPop({ g, me, news, ok }) {
   }
 
   return (
-    <Screen tone={tone} data-testid="news" data-kind={n.kind}>
+    // 点任意处就过去（按住看身份那块除外）
+    <Screen tone={tone} data-testid="news" data-kind={n.kind} onClick={e => { if (!e.target.closest('.hold, .tip')) ok(); }}>
       <div className="body newsbody">
         <div className="newsicon">{icon}</div>
         <h1 className="s36 pop">{head}</h1>
         {body}
       </div>
-      <div className="dock last">
-        <button className="btn go big w" data-testid="news-ok" disabled={need} onClick={ok}>{btn}</button>
-      </div>
+      <div className="newsskip dim">点任意处继续</div>
     </Screen>
   );
 }
