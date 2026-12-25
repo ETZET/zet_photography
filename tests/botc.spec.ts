@@ -135,15 +135,15 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await expect(step).toHaveAttribute('data-step', 'minioninfo'); await shot(dm, '07-minion'); await main();
     await expect(phone('godfather').getByTestId('info-pop')).toBeVisible();
     await shot(phone('godfather'), '08-info');
-    await phone('godfather').getByText('知道了').click();
+    await phone('godfather').getByTestId('info-pop').click({ position: { x: 30, y: 30 } });
     await expect(step).toHaveAttribute('data-step', 'lunatic'); await main();
     await expect(phone('lunatic').getByTestId('info-pop')).toContainText('你的爪牙');
-    await phone('lunatic').getByText('知道了').click();
+    await phone('lunatic').getByTestId('info-pop').click({ position: { x: 30, y: 30 } });
     await expect(dm.getByText('告诉 ')).toBeVisible();
     await shot(dm, '09-demoninfo'); await main();
     await expect(phone('po').getByTestId('info-pop')).toContainText('疯子是');
     await shot(phone('po'), '10-demon-phone');
-    await phone('po').getByText('知道了').click();
+    await phone('po').getByTestId('info-pop').click({ position: { x: 30, y: 30 } });
     // courtier passes
     await expect(step).toHaveAttribute('data-step', 'courtier');
     await shot(dm, '11-wake');
@@ -153,13 +153,13 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await phone('courtier').getByTestId('wake-skip').click();
     await expect(step).toHaveAttribute('data-state', 'answer'); await main();
     await expect(step).toHaveAttribute('data-step', 'godfather'); await main();
-    await phone('godfather').getByText('知道了').click();
+    await phone('godfather').getByTestId('info-pop').click({ position: { x: 30, y: 30 } });
     // grandmother is shown the chambermaid
     await expect(step).toHaveAttribute('data-step', 'grandmother'); await main();
     await dm.getByTestId(`show-seat-${at('chambermaid') + 1}`).click();
     await shot(dm, '13-show'); await dm.getByTestId('show-send').click();
     await expect(phone('grandmother').getByTestId('info-pop')).toContainText('侍女');
-    await phone('grandmother').getByText('知道了').click();
+    await phone('grandmother').getByTestId('info-pop').click({ position: { x: 30, y: 30 } });
     // chambermaid picks two
     await expect(step).toHaveAttribute('data-step', 'chambermaid');
     await dm.getByTestId('step-wake').click();
@@ -171,7 +171,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
     await expect(step).toHaveAttribute('data-state', 'answer');
     await shot(dm, '15-answer');
     await dm.getByRole('button', { name: '告诉她 2' }).click();
-    await expect(cm.getByTestId('info-pop')).toContainText('2 人'); await cm.getByText('知道了').click();
+    await expect(cm.getByTestId('info-pop')).toContainText('2 人'); await cm.getByTestId('info-pop').click({ position: { x: 30, y: 30 } });
     await expect(dm.getByTestId('dawn')).toContainText('没有人死');
     await dm.getByTestId('dawn-go').click();
     await settle(pages);
@@ -240,7 +240,7 @@ for (const vp of [{ width: 390, height: 844 }, { width: 375, height: 620 }]) {
         await expect(step).toHaveAttribute('data-state', 'answer');
         if (id === 'po') await shot(dm, '20-kill');
         await main();
-        if (id === 'lunatic') { await expect(phone('po').getByTestId('info-pop')).toContainText('今晚选了'); await phone('po').getByText('知道了').click(); }
+        if (id === 'lunatic') { await expect(phone('po').getByTestId('info-pop')).toContainText('今晚选了'); await phone('po').getByTestId('info-pop').click({ position: { x: 30, y: 30 } }); }
       } else await dm.getByTestId('step-skip').click();
       await expect(step.and(dm.locator(`[data-step="${id}"]`))).toHaveCount(0);
       await settle(pages);
